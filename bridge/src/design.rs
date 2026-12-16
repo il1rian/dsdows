@@ -569,7 +569,19 @@ fn action_icon(c: &Canvas, exit: bool, focus: bool, down: bool) -> Result<()> {
         c.rounded([x - 4., y - 10., 8., 7.], 0., fill)?;
         c.rounded([x - 1.25, y - 10., 2.5, 11.], 1., ink)
     } else {
-        // The stem and two diagonals share a single crossing.
+        let cross = x + 8.5;
+        for slope in [-1., 1.] {
+            c.polygon(
+                &[
+                    [cross - 4.5, y - slope * 3.],
+                    [cross - 3., y - slope * 4.5],
+                    [cross + 4.5, y + slope * 3.],
+                    [cross + 3., y + slope * 4.5],
+                ],
+                ink,
+            )?;
+        }
+        let x = x - 5.5;
         c.polygon(
             &[
                 [x - 1., y - 11.],
