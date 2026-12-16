@@ -2,6 +2,7 @@ use std::{env, io, path::PathBuf, process::Command};
 
 fn main() -> io::Result<()> {
     println!("cargo:rerun-if-changed=window.rc");
+    println!("cargo:rerun-if-changed=dsdows.ico");
     println!("cargo:rerun-if-changed=app.manifest");
     let out =
         PathBuf::from(env::var_os("OUT_DIR").ok_or_else(|| io::Error::other("missing OUT_DIR"))?);

@@ -1,6 +1,7 @@
 #include <windows.h>
 
 1 RT_MANIFEST "app.manifest"
+1 ICON "dsdows.ico"
 
 101 DIALOGEX 0, 0, 276, 115
 STYLE DS_SETFONT | WS_POPUP | WS_CLIPCHILDREN
