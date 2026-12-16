@@ -8,6 +8,10 @@ use windows_sys::{Win32::Foundation::HANDLE, core::GUID};
 
 const BUS: GUID = GUID::from_u128(0x96e42b22_f5e9_42f8_b043_ed0f932f014f);
 
+pub fn available() -> Result<bool> {
+    Ok(!paths(BUS)?.is_empty())
+}
+
 // FILE_DEVICE_BUS_EXTENDER, METHOD_BUFFERED. Notifications need both access bits.
 const fn control(function: u32) -> u32 {
     (0x2a << 16) | (if function == 0xa01 { 3 } else { 2 } << 14) | (function << 2)

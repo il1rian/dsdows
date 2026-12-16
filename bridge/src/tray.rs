@@ -1,4 +1,5 @@
 mod flyout;
+use crate::setup::{INSTALL, NOTICE, Stage};
 mod picker;
 pub use picker::{APPLY, SWATCH};
 pub mod instance;
@@ -144,10 +145,12 @@ pub struct Tray {
     restart: u32,
     menu: Option<Menu>,
     click: IconClick,
+    welcome: bool,
+    installing: bool,
 }
 
 impl Tray {
-    pub fn new(hidden: bool) -> Result<Self> {
+    pub fn new() -> Result<Self> {
         let image = Icon::new(None)?;
         // SAFETY: resource 101 is the embedded modeless dialog and its
         // procedure has static lifetime. Registration copies the HID filter.
@@ -208,13 +211,65 @@ impl Tray {
                 restart,
                 menu: None,
                 click: Default::default(),
+                welcome: false,
+                installing: false,
             };
             check(Shell_NotifyIconW(NIM_ADD, &tray.icon))?;
-            if !hidden && let Err(e) = flyout::open(hwnd, false) {
-                warn(e)
-            }
             Ok(tray)
         }
+    }
+
+    pub fn open(&self) {
+        if let Err(e) = flyout::open(self.window.0, false) {
+            warn(e)
+        }
+    }
+
+    pub fn setup(&mut self, stage: Option<Stage>) -> Result<()> {
+        let h = self.window.0;
+        let welcome = stage.is_some();
+        self.installing = stage.and_then(Stage::progress).is_some();
+        self.theme.refresh(
+            h,
+            View {
+                setup: stage,
+                ..Default::default()
+            },
+        )?;
+        // SAFETY: these IDs belong to the same dialog. Keep the title and
+        // hide button in both views, and reveal Bluetooth only on connection.
+        unsafe {
+            if welcome != self.welcome {
+                for id in [
+                    20, 22, 23, EXIT, TOGGLE, LOGIN, 25, MINUS, EDIT, PLUS, 29, 30, SWATCH, NOTICE,
+                    INSTALL,
+                ] {
+                    let show = matches!(id, NOTICE | INSTALL) == welcome;
+                    ShowWindow(
+                        GetDlgItem(h, id as i32),
+                        if show { SW_SHOWNA } else { SW_HIDE },
+                    );
+                }
+                self.welcome = welcome;
+            }
+            if let Some(stage) = stage {
+                check(SetDlgItemTextW(
+                    h,
+                    NOTICE as i32,
+                    wide(stage.message()).as_ptr(),
+                ))?;
+                check(SetDlgItemTextW(
+                    h,
+                    INSTALL as i32,
+                    wide(&stage.label()).as_ptr(),
+                ))?;
+                EnableWindow(
+                    GetDlgItem(h, INSTALL as i32),
+                    i32::from(stage.progress().is_none()),
+                );
+            }
+        }
+        Ok(())
     }
 
     pub fn hide(&self) {
@@ -315,6 +370,7 @@ impl Tray {
         self.theme.refresh(
             h,
             View {
+                setup: None,
                 status: status.into(),
                 rgb: self.rgb,
                 link,
@@ -355,36 +411,38 @@ impl Tray {
             let mut p = POINT::default();
             item(0, status, MF_GRAYED)?;
             item(OPEN, "Open dsdows", 0)?;
-            item(
-                TOGGLE,
-                if enabled {
-                    "Stop bridge"
+            if !self.welcome {
+                item(
+                    TOGGLE,
+                    if enabled {
+                        "Stop bridge"
+                    } else {
+                        "Start bridge"
+                    },
+                    0,
+                )?;
+                item(
+                    OFF,
+                    "Disconnect Bluetooth controller",
+                    if wireless { 0 } else { MF_GRAYED },
+                )?;
+                item(0, "", MF_SEPARATOR)?;
+                let delay = if timeout == 0 {
+                    "Auto-off disabled".into()
                 } else {
-                    "Start bridge"
-                },
-                0,
-            )?;
-            item(
-                OFF,
-                "Disconnect Bluetooth controller",
-                if wireless { 0 } else { MF_GRAYED },
-            )?;
-            item(0, "", MF_SEPARATOR)?;
-            let delay = if timeout == 0 {
-                "Auto-off disabled".into()
-            } else {
-                format!("Auto-off after {timeout} min")
-            };
-            item(0, &delay, MF_GRAYED)?;
-            let flags = match crate::login::enabled() {
-                Ok(true) => MF_CHECKED,
-                Ok(false) => 0,
-                Err(e) => {
-                    warn(e);
-                    MF_GRAYED
-                }
-            };
-            item(LOGIN, "Run at login", flags)?;
+                    format!("Auto-off after {timeout} min")
+                };
+                item(0, &delay, MF_GRAYED)?;
+                let flags = match crate::login::enabled() {
+                    Ok(true) => MF_CHECKED,
+                    Ok(false) => 0,
+                    Err(e) => {
+                        warn(e);
+                        MF_GRAYED
+                    }
+                };
+                item(LOGIN, "Run at login", flags)?;
+            }
             item(EXIT, "Exit", 0)?;
             check(GetCursorPos(&mut p))?;
             if SetForegroundWindow(hwnd) == 0 {
@@ -416,7 +474,7 @@ impl Tray {
                     WM_QUIT => return Ok(Some(EXIT)),
                     ACTION if m.wParam == DISMISS => {
                         let hwnd = self.window.0;
-                        if IsWindowVisible(hwnd) != 0 {
+                        if !self.installing && IsWindowVisible(hwnd) != 0 {
                             if flyout::over_icon(hwnd) {
                                 self.click = IconClick::Dismissed(m.time);
                             }
@@ -511,7 +569,7 @@ mod tests {
     #[test]
     #[ignore = "creates a temporary icon and opens a flyout on an interactive desktop"]
     fn shell_flyout() -> Result<()> {
-        let mut tray = Tray::new(true)?;
+        let mut tray = Tray::new()?;
         let hwnd = tray.window.0;
         let pump = |tray: &mut Tray| -> Result<()> {
             while let Some(action) = tray.action()? {
@@ -588,7 +646,7 @@ mod tests {
     #[test]
     #[ignore = "opens a non-activating test flyout on the Windows desktop"]
     fn color_picker() -> Result<()> {
-        let mut tray = Tray::new(true)?;
+        let mut tray = Tray::new()?;
         let hwnd = tray.window.0;
         // SAFETY: all messages target this test's dialog and its own children.
         unsafe {
@@ -627,6 +685,43 @@ mod tests {
         }
         Ok(())
     }
+    #[test]
+    #[ignore = "exercises the welcome screen without launching the installer"]
+    fn welcome_screen() -> Result<()> {
+        let mut tray = Tray::new()?;
+        let hwnd = tray.window.0;
+        tray.setup(Some(Stage::Missing))?;
+        // SAFETY: all controls belong to this test's non-activating dialog.
+        unsafe {
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            let shown = |id: usize| IsWindowVisible(GetDlgItem(hwnd, id as i32)) != 0;
+            let clickable = || {
+                windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(GetDlgItem(
+                    hwnd,
+                    INSTALL as i32,
+                )) != 0
+            };
+            assert!(shown(21) && shown(NOTICE) && shown(INSTALL) && clickable());
+            assert!(!shown(TOGGLE) && !shown(SWATCH) && !shown(EDIT));
+            for stage in [
+                Stage::Downloading(42),
+                Stage::Verifying,
+                Stage::Elevating,
+                Stage::Installing,
+            ] {
+                tray.setup(Some(stage))?;
+                assert!(!clickable());
+                check(windows_sys::Win32::Graphics::Gdi::UpdateWindow(hwnd))?;
+            }
+            tray.setup(Some(Stage::Cancelled))?;
+            assert!(clickable());
+            tray.setup(None)?;
+            assert!(!shown(INSTALL) && !shown(NOTICE));
+            assert!(shown(21) && shown(TOGGLE) && shown(EDIT) && shown(SWATCH));
+        }
+        Ok(())
+    }
+
     #[test]
     fn custom_minutes() {
         for n in [0, 1, 7, 42, 9999] {

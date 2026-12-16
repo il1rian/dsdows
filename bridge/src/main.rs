@@ -7,6 +7,7 @@ mod icon;
 mod io;
 mod login;
 mod radio;
+mod setup;
 mod tray;
 
 fn warn(msg: impl std::fmt::Display) {
@@ -211,7 +212,10 @@ fn run() -> Result<()> {
     let Some(_instance) = instance::start(hidden || smoke, exit)? else {
         return Ok(());
     };
-    let mut tray = Tray::new(hidden)?;
+    let mut tray = Tray::new()?;
+    if !dump && !setup::ready(&mut tray, hidden)? {
+        return Ok(());
+    }
     const LIGHT: &str = "dsdows-light.txt";
     match settings(LIGHT).and_then(fs::read_to_string) {
         Ok(text) => {

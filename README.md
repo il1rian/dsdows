@@ -2,8 +2,8 @@
 
 Native Windows x64 utility for one DualSense.
 
-1. Install [ViGEmBus 1.22.0](https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0) as administrator. The driver is retired. No ViGEmClient DLL is needed.
-2. Launch `dsdows.exe` as your normal user. Running it again requests the existing flyout. Duplicate `--tray` launches exit quietly. Connect by USB or pair in Windows Bluetooth settings. The window shows the link, virtual controller status, battery estimate and charging state.
+1. Launch `dsdows.exe` as your normal user. If ViGEmBus is missing, select **Install driver** and approve Windows UAC. The button displays download and setup progress. The app requests quiet installation without an automatic restart. If prompted, restart Windows. [ViGEmBus 1.22.0](https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0) is retired. No ViGEmClient DLL is needed.
+2. With the driver running, the app goes directly to controller settings. Running it again requests the existing flyout. Duplicate `--tray` launches exit quietly. Connect by USB or pair in Windows Bluetooth settings. The window shows the link, virtual controller status, battery estimate and charging state.
 3. Left-click the battery in the Windows notification area to toggle the settings flyout. It opens above the icon without a taskbar or Alt+Tab entry. Click outside, press Escape or use the down arrow to dismiss it while the bridge keeps running. Right-click the tray battery for shortcuts.
 
 The blue Bluetooth button disconnects a wireless controller without unpairing it. The red power button exits dsdows. Turning off **Xbox 360 bridge** removes the virtual pad until you turn it back on.
@@ -32,6 +32,7 @@ cargo test -p dsdows --target "$target"
 # Optional interactive Windows test with a temporary notification icon
 cargo test -p dsdows --target "$target" shell_flyout -- --ignored --nocapture
 cargo test -p dsdows --target "$target" color_picker -- --ignored
+cargo test -p dsdows --target "$target" welcome_screen -- --ignored
 cargo clippy -p pad -- -D warnings -D clippy::pedantic
 cargo clippy --workspace --all-targets --target "$target" -- -D warnings
 cargo build --locked --release -p dsdows --target "$target" --bins --examples

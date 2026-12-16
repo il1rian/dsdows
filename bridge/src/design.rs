@@ -1,6 +1,7 @@
 mod paint;
 use crate::{
     io::check,
+    setup::{INSTALL, NOTICE, Stage},
     tray::{EXIT, HIDE, LOGIN, MINUS, OFF, PLUS, TOGGLE},
 };
 use pad::Battery;
@@ -27,6 +28,7 @@ pub fn transport(link: pad::Link) -> &'static str {
 
 #[derive(Default)]
 pub struct View {
+    pub setup: Option<Stage>,
     pub status: String,
     pub rgb: crate::color::Rgb,
     pub link: Option<pad::Link>,
@@ -90,6 +92,7 @@ pub fn draw(item: &DRAWITEMSTRUCT) -> Result<()> {
         };
         let id = item.CtlID as usize;
         let units = match id {
+            INSTALL => 176,
             20 => 150,
             21 => 248,
             22 => 58,
@@ -210,6 +213,79 @@ impl View {
         let mid = h / 2.;
         match id {
             21 => wordmark(c),
+            NOTICE => {
+                let Some(stage) = self.setup else {
+                    return Ok(());
+                };
+                let x = w / 2.;
+                let y = h * 0.24;
+                let triangle = |r: f32, color| {
+                    c.polygon(
+                        &[
+                            [x, y - r],
+                            [x + r * 1.1, y + r * 0.88],
+                            [x - r * 1.1, y + r * 0.88],
+                        ],
+                        color,
+                    )
+                };
+                triangle(21., YELLOW)?;
+                triangle(16., BASE)?;
+                c.rounded([x - 1.6, y - 7., 3.2, 12.], 1., YELLOW)?;
+                c.rounded([x - 2., y + 7., 4., 4.], 2., YELLOW)?;
+                c.text(
+                    "DRIVER REQUIRED",
+                    [0., h * 0.45, w, h * 0.26],
+                    21.,
+                    WHITE,
+                    true,
+                    true,
+                )?;
+                c.text(
+                    stage.message(),
+                    [0., h * 0.71, w, h * 0.22],
+                    14.,
+                    MUTED,
+                    false,
+                    true,
+                )
+            }
+            INSTALL => {
+                let Some(stage) = self.setup else {
+                    return Ok(());
+                };
+                let frame = |d: f32, ink| {
+                    c.polygon(
+                        &[
+                            [10. + d, d],
+                            [w - d, d],
+                            [w - d, h - 10. - d],
+                            [w - 10. - d, h - d],
+                            [d, h - d],
+                            [d, 10. + d],
+                        ],
+                        ink,
+                    )
+                };
+                frame(0., if focus { WHITE } else { CYAN })?;
+                frame(1.5, if down { LINE } else { FIELD })?;
+                if let Some(p) = stage.progress() {
+                    let end = 12. + (w - 24.) * p;
+                    c.polygon(
+                        &[[12., 2.], [end, 2.], [end, h - 2.], [2., h - 2.], [2., 12.]],
+                        0xff115264,
+                    )?;
+                    c.rounded([end - 2., 3., 2., h - 6.], 0., CYAN)?;
+                }
+                c.text(
+                    &stage.label(),
+                    [0., 0., w, h - 2.],
+                    16.,
+                    if disabled { WHITE } else { CYAN },
+                    true,
+                    true,
+                )
+            }
             20 => self.connection(c),
             22 => {
                 if let Some(link) = self.link {
