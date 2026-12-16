@@ -85,10 +85,15 @@ fn output() {
         small: 4,
         player: 3,
     };
-    let usb = fb.encode(Usb, 0);
-    assert_eq!(usb[..5], [2, 3, 16, 3, 192]);
+    let usb = fb.encode(Usb, 0, [12, 34, 56], false);
+    assert_eq!(usb[..5], [2, 3, 20, 3, 192]);
     assert_eq!(usb[44], 21);
-    let bt = fb.encode(Bluetooth, 17);
+    assert_eq!(usb[45..48], [12, 34, 56]);
+    let bt = fb.encode(Bluetooth, 17, [12, 34, 56], false);
+    assert_eq!(bt[47..50], [12, 34, 56]);
+    let start = fb.encode(Bluetooth, 0, [0; 3], true);
+    assert_eq!((start[41], start[44]), (2, 2));
+    assert_eq!(start[74..], crc(0xa2, &start[..74]).to_le_bytes());
     assert_eq!(bt[..3], [49, 16, 16]);
     assert_eq!(bt[3..47], usb[1..45]);
     assert_eq!(bt[74..], crc(0xa2, &bt[..74]).to_le_bytes());

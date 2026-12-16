@@ -134,7 +134,7 @@ impl Feedback {
     }
 
     #[must_use]
-    pub fn encode(self, link: Link, seq: u8) -> [u8; 78] {
+    pub fn encode(self, link: Link, seq: u8, rgb: [u8; 3], release_animation: bool) -> [u8; 78] {
         let mut packet = [0; 78];
         let start = match link {
             Link::Usb => {
@@ -155,6 +155,13 @@ impl Feedback {
             4 => 27,
             _ => 0,
         };
+        packet[start + 1] |= 0x04;
+        packet[start + 44..start + 47].copy_from_slice(&rgb);
+        if release_animation {
+            // Fade out the controller's startup animation before taking control.
+            packet[start + 38] = 2;
+            packet[start + 41] = 2;
+        }
         if link == Link::Bluetooth {
             let check = crc(0xa2, &packet[..74]);
             packet[74..].copy_from_slice(&check.to_le_bytes());

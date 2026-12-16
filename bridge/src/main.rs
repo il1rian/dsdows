@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 mod bus;
+mod color;
 mod design;
 mod hid;
 mod icon;
@@ -44,8 +45,8 @@ struct Session {
 }
 
 impl Session {
-    fn connect(dump: bool) -> Result<Option<Self>> {
-        let Some(sony) = hid::Sony::find(dump)? else {
+    fn connect(dump: bool, rgb: color::Rgb) -> Result<Option<Self>> {
+        let Some(mut sony) = hid::Sony::find(dump)? else {
             return Ok(None);
         };
         let xbox = if dump {
@@ -73,6 +74,10 @@ impl Session {
                 }
             }
         };
+        sony.rgb = rgb;
+        if !dump && let Err(e) = sony.send(Feedback::default()) {
+            warn(format!("initial light bar: {e}"))
+        }
         Ok(Some(Self {
             xbox,
             sony,
@@ -181,15 +186,15 @@ impl Session {
     }
 }
 
-fn settings() -> Result<PathBuf> {
+fn settings(name: &str) -> Result<PathBuf> {
     Ok(PathBuf::from(
         std::env::var_os("LOCALAPPDATA").ok_or_else(|| Error::other("LOCALAPPDATA missing"))?,
     )
-    .join("dsdows-minutes.txt"))
+    .join(name))
 }
 
 fn load() -> Result<u32> {
-    match fs::read_to_string(settings()?) {
+    match fs::read_to_string(settings("dsdows-minutes.txt")?) {
         Ok(s) => parse_minutes(s.trim()).ok_or_else(|| Error::other("invalid inactivity setting")),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(5),
         Err(e) => Err(e),
@@ -207,6 +212,18 @@ fn run() -> Result<()> {
         return Ok(());
     };
     let mut tray = Tray::new(hidden)?;
+    const LIGHT: &str = "dsdows-light.txt";
+    match settings(LIGHT).and_then(fs::read_to_string) {
+        Ok(text) => {
+            if let Some(rgb) = color::parse(text.trim()) {
+                tray.rgb = rgb
+            } else {
+                warn("invalid light bar color")
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+        Err(e) => warn(e),
+    }
     let mut dirty = true;
     let mut minutes = load().unwrap_or_else(|e| {
         warn(e);
@@ -279,6 +296,24 @@ fn run() -> Result<()> {
                         .as_ref()
                         .is_some_and(|s| s.sony.link == Link::Bluetooth)
                 }
+                SWATCH => tray.picker.toggle(tray.rgb)?,
+                APPLY => {
+                    if let Some(rgb) = tray.picker.applied() {
+                        tray.rgb = rgb;
+                        if let Some(s) = &mut session
+                            && !dump
+                        {
+                            s.sony.rgb = rgb;
+                            if let Err(e) = s.sony.send(s.feedback) {
+                                warn(format!("light bar: {e}"))
+                            }
+                        }
+                        if let Err(e) = settings(LIGHT).and_then(|p| fs::write(p, color::hex(rgb)))
+                        {
+                            warn(e)
+                        }
+                    }
+                }
                 LOGIN => {
                     if let Err(e) = login::toggle() {
                         warn(e)
@@ -291,7 +326,9 @@ fn run() -> Result<()> {
                         if let Some(s) = &mut session {
                             s.idle = Idle::default()
                         }
-                        if let Err(e) = settings().and_then(|p| fs::write(p, minutes.to_string())) {
+                        if let Err(e) = settings("dsdows-minutes.txt")
+                            .and_then(|p| fs::write(p, minutes.to_string()))
+                        {
                             warn(e)
                         }
                     }
@@ -306,7 +343,7 @@ fn run() -> Result<()> {
             scan = false;
             dirty = true;
             status = "Waiting for DualSense".into();
-            match Session::connect(dump) {
+            match Session::connect(dump, tray.rgb) {
                 Ok(Some(s)) => {
                     session = Some(s);
                     retry = None;

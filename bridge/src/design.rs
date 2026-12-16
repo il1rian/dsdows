@@ -4,6 +4,7 @@ use crate::{
     tray::{EXIT, HIDE, LOGIN, MINUS, OFF, PLUS, TOGGLE},
 };
 use pad::Battery;
+pub(crate) use paint::blit;
 use paint::{Canvas, Renderer};
 use std::{cell::RefCell, io::Result};
 use windows_sys::Win32::{Foundation::HWND, Graphics::Gdi::*, UI::Controls::*};
@@ -27,6 +28,7 @@ pub fn transport(link: pad::Link) -> &'static str {
 #[derive(Default)]
 pub struct View {
     pub status: String,
+    pub rgb: crate::color::Rgb,
     pub link: Option<pad::Link>,
     pub battery: Option<Battery>,
     pub enabled: bool,
@@ -93,8 +95,12 @@ pub fn draw(item: &DRAWITEMSTRUCT) -> Result<()> {
             22 => 58,
             EXIT | OFF => 22,
             HIDE => 23,
-            25 => 175,
-            PLUS | MINUS => 19,
+            25 => 53,
+            29 => 36,
+            30 => 86,
+            31 => 17,
+            33 => 38,
+            PLUS | MINUS => 16,
             _ => 252,
         };
         renderer.render(item, units as f32 * 1.8, |c| {
@@ -308,15 +314,55 @@ impl View {
                 )?;
                 c.rounded([0., h - 1., w, 1.], 0., LINE)
             }
-            25 => {
-                c.text("Auto-off", [0., 0., 96., h], 16., WHITE, false, false)?;
+            25 => c.text("Auto-off", [0., 0., w, h], 16., WHITE, false, false),
+            29 => c.text("min", [6., 0., w - 6., h], 14., MUTED, false, false),
+            30 => {
+                c.rounded([0., 9., 1., h - 18.], 0., LINE)?;
                 c.text(
-                    "MINUTES  /  0 = OFF",
-                    [101., 0., 207., h],
-                    13.,
-                    MUTED,
+                    "Light bar",
+                    [w - 105., 0., 105., h],
+                    16.,
+                    WHITE,
                     false,
                     false,
+                )
+            }
+            31 => {
+                let [r, g, b] = self.rgb;
+                let size = w.min(h) - 4.;
+                let x = (w - size) / 2.;
+                let y = (h - size) / 2.;
+                c.rounded(
+                    [x, y, size, size],
+                    3.,
+                    if focus || down { WHITE } else { MUTED },
+                )?;
+                c.rounded([x + 1., y + 1., size - 2., size - 2.], 2., BASE)?;
+                c.rounded(
+                    [x + 3., y + 3., size - 6., size - 6.],
+                    1.,
+                    u32::from_be_bytes([255, r, g, b]),
+                )
+            }
+            33 => {
+                c.rounded(
+                    [0., 0., w, h],
+                    3.,
+                    if disabled {
+                        LINE
+                    } else if down || focus {
+                        WHITE
+                    } else {
+                        CYAN
+                    },
+                )?;
+                c.text(
+                    "Apply",
+                    [0., 0., w, h],
+                    14.,
+                    if disabled { MUTED } else { BASE },
+                    true,
+                    true,
                 )
             }
             _ => Ok(()),

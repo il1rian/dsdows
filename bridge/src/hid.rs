@@ -39,6 +39,7 @@ pub struct Sony {
     output: u16,
     seq: u8,
     touched: bool,
+    pub rgb: [u8; 3],
 }
 
 fn feature<const N: usize>(device: &Device, length: u16, id: u8) -> Result<[u8; N]> {
@@ -158,6 +159,7 @@ impl Sony {
             output,
             seq: 0,
             touched: false,
+            rgb: [0; 3],
         }))
     }
 
@@ -170,7 +172,12 @@ impl Sony {
 
     pub fn send(&mut self, fb: Feedback) -> Result<()> {
         let mut bytes = [0; 1024];
-        bytes[..78].copy_from_slice(&fb.encode(self.link, self.seq));
+        bytes[..78].copy_from_slice(&fb.encode(
+            self.link,
+            self.seq,
+            self.rgb,
+            !self.touched && self.link == Link::Bluetooth,
+        ));
         self.touched = true;
         self.seq = self.seq.wrapping_add(1);
         self.write.write(&bytes[..usize::from(self.output)])?;
@@ -185,10 +192,30 @@ impl Sony {
 impl Drop for Sony {
     fn drop(&mut self) {
         self.read.cancel();
+        self.rgb = [0; 3];
         if self.touched
             && let Err(e) = self.send(Feedback::default())
         {
             warn(format!("clear output: {e}"))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires a connected controller and the resident bridge to be closed"]
+    fn light_bar_write() -> Result<()> {
+        let mut pad = Sony::find(false)?.ok_or_else(|| Error::other("No connected DualSense"))?;
+        pad.rgb = [0, 128, 255];
+        pad.send(Feedback::default())?;
+        pad.send(Feedback::default())?;
+        println!(
+            "{:?} initial and normal RGB reports completed ({} bytes requested)",
+            pad.link, pad.output
+        );
+        Ok(())
     }
 }

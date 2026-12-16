@@ -131,34 +131,7 @@ impl Renderer {
             draw(&canvas)?;
             drop(canvas);
             drop(surface);
-            let info = BITMAPINFO {
-                bmiHeader: BITMAPINFOHEADER {
-                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                    biWidth: w,
-                    biHeight: -h,
-                    biPlanes: 1,
-                    biBitCount: 32,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            if SetDIBitsToDevice(
-                item.hDC,
-                item.rcItem.left,
-                item.rcItem.top,
-                w as u32,
-                h as u32,
-                0,
-                0,
-                0,
-                h as u32,
-                pixels.as_ptr().cast(),
-                &info,
-                DIB_RGB_COLORS,
-            ) == 0
-            {
-                return Err(Error::last_os_error());
-            }
+            blit(item.hDC, item.rcItem.left, item.rcItem.top, w, h, &pixels)?;
         }
         Result::Ok(())
     }
@@ -276,4 +249,42 @@ impl Canvas<'_> {
             ))
         }
     }
+}
+pub(crate) fn blit(dc: HDC, x: i32, y: i32, w: i32, h: i32, pixels: &[u32]) -> Result<()> {
+    if w <= 0 || h <= 0 || w.checked_mul(h).map(|n| n as usize) != Some(pixels.len()) {
+        return Err(Error::other("invalid surface dimensions"));
+    }
+    // SAFETY: a top-down BGRA slice with exactly w*h pixels, consumed synchronously.
+    unsafe {
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        if SetDIBitsToDevice(
+            dc,
+            x,
+            y,
+            w as u32,
+            h as u32,
+            0,
+            0,
+            0,
+            h as u32,
+            pixels.as_ptr().cast(),
+            &info,
+            DIB_RGB_COLORS,
+        ) == 0
+        {
+            return Err(Error::last_os_error());
+        }
+    }
+
+    Result::Ok(())
 }

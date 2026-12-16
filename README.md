@@ -8,6 +8,8 @@ Native Windows x64 utility for one DualSense.
 
 The blue Bluetooth button disconnects a wireless controller without unpairing it. The red power button exits dsdows. Turning off **Xbox 360 bridge** removes the virtual pad until you turn it back on.
 
+Click the square beside **Light bar**. Drag the hue strip and color field, or enter six hexadecimal RGB digits, then click **Apply**. Escape cancels. The swatch shows the saved setting, including while disconnected. Blue (`#0080FF`) is the default. Use `#000000` for off. The selection is stored in `%LOCALAPPDATA%\dsdows-light.txt` and sent on reconnect.
+
 The landscape tray battery shows one bar for 1–33%, two for 34–66% and three for 67–100%. A gray empty outline means no reading. Bars are white, amber at 15% or below and green while charging. Hover for the numerical estimate. The dark window is slightly transparent. Use `--tray` to start hidden. New Run at login entries use this option.
 
 The physical pad stays visible. Disable other controller translation while testing. Cross/Circle/Square/Triangle map to A/B/X/Y. Create/Options map to Back/Start, PS to Guide. Sticks, clicks, hat, shoulders and analog triggers map directly.
@@ -29,6 +31,7 @@ cargo test -p pad
 cargo test -p dsdows --target "$target"
 # Optional interactive Windows test with a temporary notification icon
 cargo test -p dsdows --target "$target" shell_flyout -- --ignored --nocapture
+cargo test -p dsdows --target "$target" color_picker -- --ignored
 cargo clippy -p pad -- -D warnings -D clippy::pedantic
 cargo clippy --workspace --all-targets --target "$target" -- -D warnings
 cargo build --locked --release -p dsdows --target "$target" --bins --examples

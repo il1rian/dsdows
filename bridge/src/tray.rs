@@ -1,4 +1,6 @@
 mod flyout;
+mod picker;
+pub use picker::{APPLY, SWATCH};
 pub mod instance;
 use crate::{
     design::{self, Theme, View},
@@ -131,6 +133,8 @@ impl Drop for Menu {
 }
 
 pub struct Tray {
+    pub picker: picker::Picker,
+    pub rgb: crate::color::Rgb,
     window: Window,
     theme: Theme,
     image: Icon,
@@ -183,6 +187,7 @@ impl Tray {
                 dbcc_classguid: hid::class(),
                 ..Default::default()
             };
+            let picker = picker::Picker::new(hwnd)?;
             let subscription = RegisterDeviceNotificationW(
                 hwnd,
                 (&raw const filter).cast(),
@@ -192,6 +197,8 @@ impl Tray {
                 return Err(Error::last_os_error());
             }
             let tray = Self {
+                picker,
+                rgb: [0, 128, 255],
                 window,
                 theme,
                 minutes: None,
@@ -211,6 +218,7 @@ impl Tray {
     }
 
     pub fn hide(&self) {
+        self.picker.close();
         // SAFETY: this thread owns the modeless window.
         unsafe {
             ShowWindow(self.window.0, SW_HIDE);
@@ -277,6 +285,8 @@ impl Tray {
             self.icon = icon;
             self.image = image;
             check(SetDlgItemTextW(h, 20, wide(&tip).as_ptr()))?;
+            let label = format!("Light bar color {}", crate::color::hex(self.rgb));
+            check(SetDlgItemTextW(h, SWATCH as i32, wide(&label).as_ptr()))?;
             check(SetDlgItemTextW(
                 h,
                 TOGGLE as i32,
@@ -306,6 +316,7 @@ impl Tray {
             h,
             View {
                 status: status.into(),
+                rgb: self.rgb,
                 link,
                 battery,
                 enabled,
@@ -398,6 +409,9 @@ impl Tray {
         unsafe {
             let mut m = MSG::default();
             while PeekMessageW(&mut m, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                if self.picker.filter(&m) {
+                    continue;
+                }
                 match m.message {
                     WM_QUIT => return Ok(Some(EXIT)),
                     ACTION if m.wParam == DISMISS => {
@@ -568,6 +582,48 @@ mod tests {
             );
             pump(&mut tray)?;
             assert_eq!(IsWindowVisible(hwnd), 0);
+        }
+        Ok(())
+    }
+    #[test]
+    #[ignore = "opens a non-activating test flyout on the Windows desktop"]
+    fn color_picker() -> Result<()> {
+        let mut tray = Tray::new(true)?;
+        let hwnd = tray.window.0;
+        // SAFETY: all messages target this test's dialog and its own children.
+        unsafe {
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            tray.picker.toggle([0x12, 0x34, 0x56])?;
+            let picker = tray.picker.handle();
+            let mut area = RECT::default();
+            let mut swatch = RECT::default();
+            check(GetWindowRect(picker, &mut area))?;
+            check(GetWindowRect(GetDlgItem(hwnd, SWATCH as i32), &mut swatch))?;
+            assert_eq!(area.right, swatch.right);
+            assert!(area.bottom < swatch.top);
+            assert_ne!(IsWindowVisible(picker), 0);
+            check(SetDlgItemTextW(picker, picker::HEX, wide("XYZ").as_ptr()))?;
+            assert_eq!(tray.picker.applied(), None);
+            check(SetDlgItemTextW(
+                picker,
+                picker::HEX,
+                wide("#E91A73").as_ptr(),
+            ))?;
+            SendDlgItemMessageW(picker, APPLY as i32, BM_CLICK, 0, 0);
+            assert_eq!(tray.action()?, Some(APPLY));
+            assert_eq!(tray.picker.applied(), Some([233, 26, 115]));
+            assert_eq!(IsWindowVisible(picker), 0);
+
+            tray.picker.toggle([0, 255, 0])?;
+            let point = (25 << 16) | 30;
+            SendMessageW(picker, WM_LBUTTONDOWN, 0, point);
+            SendMessageW(picker, WM_LBUTTONUP, 0, point);
+            let rgb = tray
+                .picker
+                .applied()
+                .ok_or_else(|| Error::other("missing palette sample"))?;
+            assert_ne!(rgb, [0, 255, 0]);
+            assert!(rgb[1] > rgb[0]);
         }
         Ok(())
     }
