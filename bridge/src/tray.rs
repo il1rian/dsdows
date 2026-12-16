@@ -15,11 +15,13 @@ use windows_sys::{
 const ICON: u32 = WM_APP + 1;
 const ACTION: u32 = WM_APP + 2;
 pub const SCAN: usize = 1;
-pub const RESET: usize = 2;
+pub const RESUME: usize = 2;
+pub const SUSPEND: usize = 7;
 pub const MENU: usize = 3;
 pub const EXIT: usize = 4;
 pub const TOGGLE: usize = 5;
 pub const OFF: usize = 6;
+pub const LOGIN: usize = 8;
 pub const TIME: usize = 100;
 pub const MINUTES: [u32; 5] = [0, 1, 5, 10, 30];
 
@@ -32,7 +34,8 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: usize, l: isize) ->
             {
                 SCAN
             }
-            WM_POWERBROADCAST if matches!(w, 4 | 7 | 18) => RESET,
+            WM_POWERBROADCAST if w == 4 => SUSPEND,
+            WM_POWERBROADCAST if matches!(w, 7 | 18) => RESUME,
             WM_CLOSE | WM_ENDSESSION if msg == WM_CLOSE || w != 0 => EXIT,
             WM_COMMAND => w & 0xffff,
             ICON if matches!(l as u32, WM_LBUTTONUP | WM_RBUTTONUP) => MENU,
@@ -209,6 +212,15 @@ impl Tray {
                 )?;
             }
             item(0, "", MF_SEPARATOR)?;
+            let flags = match crate::login::enabled() {
+                Ok(true) => MF_CHECKED,
+                Ok(false) => 0,
+                Err(e) => {
+                    warn(e);
+                    MF_GRAYED
+                }
+            };
+            item(LOGIN, "Run at login", flags)?;
             item(EXIT, "Exit", 0)?;
             let mut p = POINT::default();
             check(GetCursorPos(&mut p))?;

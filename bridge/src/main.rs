@@ -2,6 +2,7 @@
 mod bus;
 mod hid;
 mod io;
+mod login;
 mod radio;
 mod tray;
 
@@ -36,6 +37,7 @@ struct Session {
     idle: Idle,
     invalid: u32,
     dump: usize,
+    sample_at: Duration,
     origin: Instant,
 }
 
@@ -46,10 +48,19 @@ impl Session {
         };
         let xbox = if dump {
             warn(format!(
-                "capture {:?} input/output {:?}",
+                "capture {:?} input/output/feature {:?}",
                 sony.link,
                 sony.sizes()
             ));
+            if sony.link == Link::Bluetooth {
+                match sony.pairing() {
+                    Ok(data) => warn(format!(
+                        "pairing validation {:?}",
+                        pad::address(&data).map(|_| ())
+                    )),
+                    Err(e) => warn(format!("pairing read: {e}")),
+                }
+            }
             None
         } else {
             match bus::Xbox::attach() {
@@ -68,6 +79,7 @@ impl Session {
             idle: Idle::default(),
             invalid: 0,
             dump: if dump { 250 } else { 0 },
+            sample_at: Duration::ZERO,
             origin: Instant::now(),
         }))
     }
@@ -117,7 +129,8 @@ impl Session {
         }
         let data = self.sony.read.finish()?;
         let input = pad::parse(self.sony.link, data);
-        if self.dump > 0 {
+        if self.dump > 0 && self.origin.elapsed() >= self.sample_at {
+            self.sample_at = self.origin.elapsed() + Duration::from_millis(40);
             warn(format!("{:02x?} {input:?}", data));
             self.dump -= 1;
         }
@@ -138,6 +151,7 @@ impl Session {
                 }
             }
             Err(e) => {
+                self.idle = Idle::default();
                 self.invalid += 1;
                 if self.invalid == 1 {
                     warn(format!("invalid input: {e:?}"))
@@ -147,7 +161,7 @@ impl Session {
                 {
                     x.send([0; 12])?
                 }
-                if self.invalid == 250 {
+                if self.invalid == 250 && self.dump == 0 {
                     return Err(Error::other("no valid extended reports"));
                 }
             }
@@ -187,6 +201,7 @@ fn run() -> Result<()> {
         5
     });
     let mut enabled = true;
+    let mut suspended = false;
     let mut session: Option<Session> = None;
     let mut scan = true;
     let mut retries = 0;
@@ -205,14 +220,19 @@ fn run() -> Result<()> {
         while let Some(action) = tray.action()? {
             match action {
                 EXIT => return Ok(()),
-                RESET => {
+                SUSPEND => {
+                    suspended = true;
+                    session = None;
+                    retry = None;
+                }
+                RESUME => {
+                    suspended = false;
                     session = None;
                     scan = true;
                     retries = 0;
                 }
-                SCAN => {
+                SCAN if session.is_none() && retry.is_none() => {
                     scan = true;
-                    retries = 0;
                 }
                 TOGGLE => {
                     enabled = !enabled;
@@ -238,6 +258,11 @@ fn run() -> Result<()> {
                     }
                 }
                 OFF => off = true,
+                LOGIN => {
+                    if let Err(e) = login::toggle() {
+                        warn(e)
+                    }
+                }
                 id if id >= TIME && MINUTES.contains(&((id - TIME) as u32)) => {
                     minutes = (id - TIME) as u32;
                     if let Some(s) = &mut session {
@@ -250,7 +275,7 @@ fn run() -> Result<()> {
                 _ => (),
             }
         }
-        if scan && enabled && session.is_none() {
+        if scan && enabled && !suspended && session.is_none() {
             scan = false;
             status = "Waiting for DualSense".into();
             match Session::connect(dump) {
@@ -258,7 +283,7 @@ fn run() -> Result<()> {
                     session = Some(s);
                     retry = None;
                 }
-                Ok(None) => (),
+                Ok(None) => retries = 0,
                 Err(e) => {
                     status = format!("Connection error: {e}");
                     warn(&status);
@@ -282,7 +307,12 @@ fn run() -> Result<()> {
         };
         if !off {
             match s.turn(minutes, ms) {
-                Ok(due) => off = due,
+                Ok(due) => {
+                    off = due;
+                    if s.origin.elapsed() >= Duration::from_secs(5) && s.battery.is_some() {
+                        retries = 0
+                    }
+                }
                 Err(e) => {
                     warn(format!("session ended: {e}"));
                     session = None;

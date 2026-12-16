@@ -4,7 +4,7 @@ use std::{
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
     ptr::null_mut,
 };
-use windows_sys::Win32::Devices::HumanInterfaceDevice::HidD_GetFeature;
+
 use windows_sys::Win32::{Devices::Bluetooth::*, Foundation::*, System::IO::DeviceIoControl};
 
 struct Search(HANDLE);
@@ -21,18 +21,9 @@ pub fn disconnect(pad: &Sony) -> Result<()> {
     if pad.link != pad::Link::Bluetooth {
         return Err(Error::other("USB cannot be disconnected"));
     }
-    let mut pairing = [0u8; 20];
-    pairing[0] = 9;
-    // SAFETY: pairing is a 20-byte feature including its report ID.
-    if !unsafe { HidD_GetFeature(pad.device.as_raw_handle(), pairing.as_mut_ptr().cast(), 20) } {
-        return Err(Error::last_os_error());
-    }
-    if pairing[0] != 9 || pad::crc(0xa3, &pairing[..16]).to_le_bytes() != pairing[16..] {
-        return Err(Error::other("unverified Bluetooth pairing report"));
-    }
-    let mut bytes = [0; 8];
-    bytes[..6].copy_from_slice(&pairing[1..7]);
-    let addr = u64::from_le_bytes(bytes);
+    let addr = pad::address(&pad.pairing()?)
+        .map_err(|e| Error::other(format!("pairing report: {e:?}")))?;
+    let bytes = addr.to_le_bytes();
     let params = BLUETOOTH_FIND_RADIO_PARAMS {
         dwSize: size_of::<BLUETOOTH_FIND_RADIO_PARAMS>() as u32,
     };
@@ -57,7 +48,7 @@ pub fn disconnect(pad: &Sony) -> Result<()> {
                 let mut count = 0;
                 return check(DeviceIoControl(
                     radio.as_raw_handle(),
-                    0x41000c,
+                    0x0041_000c,
                     bytes.as_ptr().cast(),
                     8,
                     null_mut(),

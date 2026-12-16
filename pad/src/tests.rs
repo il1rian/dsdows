@@ -10,6 +10,19 @@ fn neutral() -> [u8; 64] {
 }
 
 #[test]
+fn bluetooth_address() {
+    let mut report = [0; 20];
+    report[..7].copy_from_slice(&[9, 6, 5, 4, 3, 2, 1]);
+    let sum = crc(0xa3, &report[..16]);
+    report[16..].copy_from_slice(&sum.to_le_bytes());
+    assert_eq!(address(&report), Ok(0x010203040506));
+    report[1] ^= 1;
+    assert_eq!(address(&report), Err(Invalid::Crc));
+    report[0] = 5;
+    assert_eq!(address(&report), Err(Invalid::Id));
+}
+
+#[test]
 fn sticks() {
     for (x, y) in [
         (false, [i16::MIN, 0, i16::MAX]),
@@ -79,6 +92,54 @@ fn output() {
     assert_eq!(bt[..3], [49, 16, 16]);
     assert_eq!(bt[3..47], usb[1..45]);
     assert_eq!(bt[74..], crc(0xa2, &bt[..74]).to_le_bytes());
+}
+
+#[test]
+fn battery_and_activity() {
+    let mut d = neutral();
+    for (raw, state) in [
+        (0x00, Battery::Discharging(5)),
+        (0x1a, Battery::Charging(100)),
+        (0x2a, Battery::Full),
+        (0xf3, Battery::Unknown(0xf3)),
+    ] {
+        d[53] = raw;
+        let input = parse(Usb, &d).unwrap();
+        assert_eq!(input.battery, state);
+        assert!(!input.active);
+    }
+    for (i, value) in [
+        (1, 149),
+        (4, 106),
+        (5, 17),
+        (6, 255),
+        (8, 0),
+        (9, 2),
+        (10, 1),
+    ] {
+        let mut d = neutral();
+        d[i] = value;
+        assert!(parse(Usb, &d).unwrap().active);
+    }
+}
+
+#[test]
+fn inactivity_requires_a_continuous_interval() {
+    let input = parse(Usb, &neutral()).unwrap();
+    let mut idle = Idle::default();
+    for (time, rumble, expected) in [
+        (0, false, false),
+        (59, true, false),
+        (61, false, false),
+        (120, false, false),
+        (121, false, true),
+    ] {
+        assert_eq!(
+            idle.due(Duration::from_secs(time), 1, Bluetooth, input, rumble),
+            expected
+        );
+    }
+    assert!(!Idle::default().due(Duration::from_secs(9999), 1, Bluetooth, input, false));
 }
 
 #[test]

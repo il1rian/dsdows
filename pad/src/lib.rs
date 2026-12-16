@@ -43,6 +43,8 @@ pub struct Input {
     pub active: bool,
 }
 
+// Each half-axis is scaled independently into its exact signed range.
+#[allow(clippy::cast_possible_truncation)]
 fn axis(value: u8, invert: bool) -> i16 {
     let delta = i32::from(value) - 128;
     let signed = if invert { -delta } else { delta };
@@ -50,17 +52,33 @@ fn axis(value: u8, invert: bool) -> i16 {
     (signed * range / if delta < 0 { 128 } else { 127 }) as i16
 }
 
-pub fn crc(prefix: u8, data: &[u8]) -> u32 {
+fn crc(prefix: u8, data: &[u8]) -> u32 {
     let mut sum = !0u32;
     for byte in std::iter::once(prefix).chain(data.iter().copied()) {
         sum ^= u32::from(byte);
         for _ in 0..8 {
-            sum = (sum >> 1) ^ if sum & 1 == 1 { 0xedb88320 } else { 0 };
+            sum = (sum >> 1) ^ if sum & 1 == 1 { 0xedb8_8320 } else { 0 };
         }
     }
     !sum
 }
 
+/// # Errors
+/// Rejects a mismatched feature ID or corrupt Bluetooth pairing report.
+pub fn address(data: &[u8; 20]) -> Result<u64, Invalid> {
+    if data[0] != 9 {
+        return Err(Invalid::Id);
+    }
+    if crc(0xa3, &data[..16]).to_le_bytes() != data[16..] {
+        return Err(Invalid::Crc);
+    }
+    let mut bytes = [0; 8];
+    bytes[..6].copy_from_slice(&data[1..7]);
+    Ok(u64::from_le_bytes(bytes))
+}
+
+/// # Errors
+/// Rejects incomplete, corrupt, compact or otherwise unsupported reports.
 pub fn parse(link: Link, data: &[u8]) -> Result<Input, Invalid> {
     let b = match link {
         Link::Usb if data.len() == 64 && data[0] == 1 => &data[1..],
@@ -110,10 +128,12 @@ pub struct Feedback {
 }
 
 impl Feedback {
+    #[must_use]
     pub fn running(self) -> bool {
         self.large | self.small != 0
     }
 
+    #[must_use]
     pub fn encode(self, link: Link, seq: u8) -> [u8; 78] {
         let mut packet = [0; 78];
         let start = match link {
@@ -126,7 +146,7 @@ impl Feedback {
                 3
             }
         };
-        let gain = |x: u8| (u16::from(x) * 3).div_ceil(4) as u8;
+        let gain = |x: u8| x - x / 4;
         packet[start..start + 4].copy_from_slice(&[3, 16, gain(self.small), gain(self.large)]);
         packet[start + 43] = match self.player {
             1 => 4,

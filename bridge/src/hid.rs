@@ -31,7 +31,8 @@ impl Drop for Descriptor {
 
 pub struct Sony {
     pub link: Link,
-    pub device: Device,
+    device: Device,
+    feature_len: u16,
     pub read: Request,
     write: Request,
     input: u16,
@@ -40,7 +41,34 @@ pub struct Sony {
     touched: bool,
 }
 
+fn feature<const N: usize>(device: &Device, length: u16, id: u8) -> Result<[u8; N]> {
+    if usize::from(length) < N || N == 0 {
+        return Err(Error::other("feature buffer too small"));
+    }
+    let mut buf = vec![0u8; usize::from(length)];
+    buf[0] = id;
+    // SAFETY: Windows requires the collection maximum, including the report ID.
+    if !unsafe {
+        HidD_GetFeature(
+            device.as_raw_handle(),
+            buf.as_mut_ptr().cast(),
+            length.into(),
+        )
+    } {
+        return Err(Error::last_os_error());
+    }
+    if buf[0] != id {
+        return Err(Error::other("unexpected feature ID"));
+    }
+    let mut result = [0; N];
+    result.copy_from_slice(&buf[..N]);
+    Ok(result)
+}
+
 impl Sony {
+    pub fn pairing(&self) -> Result<[u8; 20]> {
+        feature(&self.device, self.feature_len, 9)
+    }
     pub fn find() -> Result<Option<Self>> {
         let mut error = None;
         for path in paths(class())? {
@@ -107,12 +135,8 @@ impl Sony {
             }
         };
         if link == Link::Bluetooth {
-            let mut feature = [0u8; 41];
-            feature[0] = 5;
-            // SAFETY: calibration feature includes ID and CRC. Reading enables extended input.
-            if !unsafe { HidD_GetFeature(h, feature.as_mut_ptr().cast(), 41) } {
-                return Err(Error::last_os_error());
-            }
+            // Reading calibration selects full Bluetooth reports.
+            feature::<41>(&device, caps.FeatureReportByteLength, 5)?;
         }
         let mut read = Request::new(&device)?;
         let write = Request::new(&device)?;
@@ -120,6 +144,7 @@ impl Sony {
         Ok(Some(Self {
             link,
             device,
+            feature_len: caps.FeatureReportByteLength,
             read,
             write,
             input,
@@ -145,8 +170,8 @@ impl Sony {
         self.write.wait(500)
     }
 
-    pub fn sizes(&self) -> (u16, u16) {
-        (self.input, self.output)
+    pub fn sizes(&self) -> (u16, u16, u16) {
+        (self.input, self.output, self.feature_len)
     }
 }
 
