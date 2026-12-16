@@ -1,0 +1,10 @@
+[workspace]
+members = ["pad", "bridge"]
+default-members = ["pad"]
+resolver = "3"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+opt-level = "s"
