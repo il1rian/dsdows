@@ -42,6 +42,7 @@ pub const TOGGLE: usize = 5;
 pub const OFF: usize = 6;
 pub const LOGIN: usize = 8;
 pub const HIDE: usize = 11;
+pub const GITHUB: usize = 35;
 pub const MINUS: usize = 26;
 pub const EDIT: usize = 27;
 pub const PLUS: usize = 28;
@@ -497,6 +498,20 @@ impl Tray {
                             warn(e)
                         }
                     }
+                    ACTION if m.wParam == GITHUB => {
+                        // SAFETY: static UTF-16 URL and verb, no shell parameters.
+                        let result = ShellExecuteW(
+                            self.window.0,
+                            w!("open"),
+                            w!("https://github.com/il1rian/dsdows"),
+                            null(),
+                            null(),
+                            SW_SHOWNORMAL,
+                        ) as isize;
+                        if result <= 32 {
+                            warn(format!("Opening GitHub failed (ShellExecute {result})"));
+                        }
+                    }
                     ACTION => return Ok(Some(m.wParam)),
                     WM_KEYDOWN
                         if m.wParam == 13 && m.hwnd == GetDlgItem(self.window.0, EDIT as i32) =>
@@ -701,7 +716,7 @@ mod tests {
                     INSTALL as i32,
                 )) != 0
             };
-            assert!(shown(21) && shown(NOTICE) && shown(INSTALL) && clickable());
+            assert!(shown(21) && shown(GITHUB) && shown(NOTICE) && shown(INSTALL) && clickable());
             assert!(!shown(TOGGLE) && !shown(SWATCH) && !shown(EDIT));
             for stage in [
                 Stage::Downloading(42),
@@ -717,7 +732,7 @@ mod tests {
             assert!(clickable());
             tray.setup(None)?;
             assert!(!shown(INSTALL) && !shown(NOTICE));
-            assert!(shown(21) && shown(TOGGLE) && shown(EDIT) && shown(SWATCH));
+            assert!(shown(21) && shown(GITHUB) && shown(TOGGLE) && shown(EDIT) && shown(SWATCH));
         }
         Ok(())
     }

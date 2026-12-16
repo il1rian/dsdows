@@ -2,7 +2,7 @@ mod paint;
 use crate::{
     io::check,
     setup::{INSTALL, NOTICE, Stage},
-    tray::{EXIT, HIDE, LOGIN, MINUS, OFF, PLUS, TOGGLE},
+    tray::{EXIT, GITHUB, HIDE, LOGIN, MINUS, OFF, PLUS, TOGGLE},
 };
 use pad::Battery;
 pub(crate) use paint::blit;
@@ -94,7 +94,8 @@ pub fn draw(item: &DRAWITEMSTRUCT) -> Result<()> {
         let units = match id {
             INSTALL => 176,
             20 => 150,
-            21 => 248,
+            21 => 229,
+            GITHUB => 19,
             22 => 58,
             EXIT | OFF => 22,
             HIDE => 23,
@@ -197,6 +198,55 @@ fn wordmark(c: &Canvas) -> Result<()> {
     c.rounded([x + 13., top + 7., c.width - x - 22., 1.], 0., LINE)
 }
 
+fn github(c: &Canvas, active: bool) -> Result<()> {
+    let x = c.width / 2. - 10.;
+    let y = c.height / 2. - 10.;
+    let bg = if active { FIELD } else { BASE };
+    if active {
+        c.rounded([x - 5., y - 5., 30., 30.], 4., bg)?;
+    }
+    c.rounded(
+        [x, y, 20., 20.],
+        10.,
+        if active { WHITE } else { 0xffcf_d7e4 },
+    )?;
+    let cut = |points: &[[f32; 2]]| {
+        let shape: Vec<_> = points.iter().map(|[u, v]| [x + u, y + v]).collect();
+        c.polygon(&shape, bg)
+    };
+    cut(&[
+        [4., 9.],
+        [5., 6.5],
+        [5., 4.],
+        [6., 4.],
+        [8., 5.],
+        [12., 5.],
+        [14., 4.],
+        [15., 4.],
+        [15., 6.5],
+        [16., 9.],
+        [15.5, 12.],
+        [14., 13.5],
+        [11.5, 14.],
+        [12.5, 15.5],
+        [12.5, 21.],
+        [7.5, 21.],
+        [7.5, 15.5],
+        [8.5, 14.],
+        [6., 13.5],
+        [4.5, 12.],
+    ])?;
+    cut(&[
+        [8., 16.],
+        [6., 16.],
+        [4., 14.],
+        [2.5, 14.],
+        [4., 15.5],
+        [5., 17.],
+        [8., 17.5],
+    ])
+}
+
 impl View {
     fn paint(&self, c: &Canvas, id: usize, flags: u32) -> Result<()> {
         let (w, h) = (c.width, c.height);
@@ -213,6 +263,7 @@ impl View {
         let mid = h / 2.;
         match id {
             21 => wordmark(c),
+            GITHUB => github(c, focus || down),
             NOTICE => {
                 let Some(stage) = self.setup else {
                     return Ok(());
