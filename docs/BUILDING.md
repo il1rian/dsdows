@@ -192,7 +192,7 @@ The workflow is [`.github/workflows/build.yml`](../.github/workflows/build.yml).
 | :--- | :--- | :--- |
 | `test` | `windows-latest` | Runs `cargo test --locked -p pad`. |
 | `build` (matrix: x64, arm64) | `windows-latest` | Configures MSVC, installs the Rust target, builds a release exe, uploads an artifact. |
-| `release` | `ubuntu-latest` | On `v*` tags only: downloads both artifacts and creates a GitHub Release with `dsdows.exe` and `dsdows-arm64.exe`. |
+| `release` | `ubuntu-latest` | On `v*` tags only: downloads both artifacts, generates `SHA256SUMS.txt`, and creates a GitHub Release with both exes and checksums. |
 
 The build matrix uses `ilammy/msvc-dev-cmd`:
 

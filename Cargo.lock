@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "dsdows"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "pad",
  "windows-sys",
@@ -12,7 +12,7 @@ dependencies = [
 
 [[package]]
 name = "pad"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "windows-link"

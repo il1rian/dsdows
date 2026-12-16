@@ -11,7 +11,7 @@
   <img src="https://img.shields.io/badge/license-GPLv3-64F5AE?style=flat-square&labelColor=0B1019" alt="GPLv3 license">
 </div>
 
-<h1 align="center">Your DualSense. XInput mode.</h1>
+<h1 align="center">DualSense on Windows, stupidly simple.</h1>
 
 **dsdows** is a tiny native Windows bridge that makes a Sony DualSense — and DualSense Edge — look like an Xbox 360 controller. Games that speak XInput, which is most controller-supported PC games, just work.
 
@@ -131,59 +131,7 @@ For MSVC, ARM64 cross-compilation, WSL2 + LLVM-MinGW, tests, and CI details, see
 
 ---
 
-## ❓ FAQ
-
-<details>
-<summary><strong>Do I need to install ViGEmBus myself?</strong></summary>
-
-No. Launch dsdows without it and the app shows an **Install driver** button. It downloads the official ViGEmBus installer, verifies the hash, and runs it with UAC. If Windows asks for a restart, restart.
-
-</details>
-
-<details>
-<summary><strong>Does it work over Bluetooth?</strong></summary>
-
-Yes. dsdows requests the controller's full Bluetooth report mode, validates the Bluetooth CRC on every input frame, and re-encodes the light bar and rumble output with the correct sequence nibble and CRC.
-
-</details>
-
-<details>
-<summary><strong>Will my game see two controllers?</strong></summary>
-
-The physical DualSense remains visible to Windows, and dsdows adds a virtual Xbox 360 pad. Disable Steam Input, DS4Windows, DSX, reWASD, or any other mapper while testing so the game uses the virtual pad only.
-
-</details>
-
-<details>
-<summary><strong>Does rumble work?</strong></summary>
-
-Yes. ViGEm feedback is mapped to the DualSense's large and small motors at 75% gain. Adaptive trigger effects and the controller's audio/haptic actuators are not implemented.
-
-</details>
-
-<details>
-<summary><strong>Can I change the light bar?</strong></summary>
-
-Yes. Click the color swatch, drag the hue strip or the color plane, or type six hex digits. Press **Apply**. The color is saved to `%LOCALAPPDATA%\dsdows-light.txt` and sent again on reconnect. `#000000` turns it off.
-
-</details>
-
-<details>
-<summary><strong>Why does SmartScreen warn me?</strong></summary>
-
-The exe is not code-signed. Choose **More info → Run anyway**, or build it yourself from source. Do not disable SmartScreen globally.
-
-</details>
-
-<details>
-<summary><strong>How do I quit it?</strong></summary>
-
-Click the red power button in the flyout, choose **Exit** from the tray menu, or run `dsdows.exe --exit`.
-
-</details>
-
-<details>
-<summary><strong>What are the command-line flags?</strong></summary>
+## ⌨️ COMMAND-LINE FLAGS
 
 | Flag | Effect |
 | :--- | :--- |
@@ -191,8 +139,6 @@ Click the red power button in the flyout, choose **Exit** from the tray menu, or
 | `--exit` | Ask the resident instance to exit. |
 | `--dump` | Hidden diagnostic capture: no ViGEm, up to 250 sampled reports, 60-second cap. |
 | `--smoke` | 30-second smoke run. Useful for a quick end-to-end hardware check. |
-
-</details>
 
 ---
 

@@ -105,9 +105,35 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: Generate SHA-256 checksums
+        working-directory: dist
+        run: sha256sum dsdows.exe dsdows-arm64.exe > SHA256SUMS.txt
+
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v3
         with:
-          files: dist/*.exe
-          generate_release_notes: true
+          name: dsdows ${{ github.ref_name }}
+          body: |
+            **DualSense on Windows, stupidly simple.**
+
+            Native DualSense → Xbox 360 / XInput bridge for Windows 10/11.
+
+            ### Downloads
+            - `dsdows.exe` — Windows x64
+            - `dsdows-arm64.exe` — Windows ARM64
+            - `SHA256SUMS.txt` — SHA-256 checksums
+
+            ### Changes
+            - First stable release
+            - Native Win32 tray flyout with battery, light-bar picker, auto-off, and run-at-login
+            - USB + Bluetooth support, direct ViGEmBus IOCTLs, verified driver setup
+            - Tiny footprint, no telemetry, GPLv3
+
+            Built and tested by GitHub Actions.
+          files: |
+            dist/dsdows.exe
+            dist/dsdows-arm64.exe
+            dist/SHA256SUMS.txt
           fail_on_unmatched_files: true
+          draft: false
+          prerelease: false
