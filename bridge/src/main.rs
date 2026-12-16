@@ -1,0 +1,327 @@
+#![windows_subsystem = "windows"]
+mod bus;
+mod hid;
+mod io;
+mod radio;
+mod tray;
+
+fn warn(msg: impl std::fmt::Display) {
+    use std::io::Write;
+    let path = std::env::temp_dir().join("dsdows.log");
+    if let Err(e) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .and_then(|mut f| writeln!(f, "{msg}"))
+    {
+        eprintln!("{e}: {msg}")
+    }
+}
+
+use pad::{Battery, Feedback, Idle, Link};
+use std::{
+    fs,
+    io::{Error, Result},
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+use tray::*;
+use windows_sys::Win32::Foundation::{HANDLE, WAIT_TIMEOUT};
+
+struct Session {
+    xbox: Option<bus::Xbox>,
+    sony: hid::Sony,
+    feedback: Feedback,
+    battery: Option<Battery>,
+    idle: Idle,
+    invalid: u32,
+    dump: usize,
+    origin: Instant,
+}
+
+impl Session {
+    fn connect(dump: bool) -> Result<Option<Self>> {
+        let Some(sony) = hid::Sony::find()? else {
+            return Ok(None);
+        };
+        let xbox = if dump {
+            warn(format!(
+                "capture {:?} input/output {:?}",
+                sony.link,
+                sony.sizes()
+            ));
+            None
+        } else {
+            match bus::Xbox::attach() {
+                Ok(x) => Some(x),
+                Err(e) => {
+                    warn(format!("ViGEm attach: {e}"));
+                    None
+                }
+            }
+        };
+        Ok(Some(Self {
+            xbox,
+            sony,
+            feedback: Feedback::default(),
+            battery: None,
+            idle: Idle::default(),
+            invalid: 0,
+            dump: if dump { 250 } else { 0 },
+            origin: Instant::now(),
+        }))
+    }
+
+    fn status(&self) -> String {
+        let state = match self.battery {
+            Some(Battery::Charging(n)) => format!("~{n}% charging"),
+            Some(Battery::Discharging(n)) => format!("~{n}% discharging"),
+            Some(Battery::Full) => "100% full".into(),
+            Some(Battery::Unknown(b)) => format!("battery unknown ({b:02x})"),
+            None => "waiting for data".into(),
+        };
+        let mode = if self.xbox.is_some() {
+            "XInput"
+        } else if self.dump > 0 {
+            "Capture"
+        } else {
+            "ViGEm unavailable"
+        };
+        format!("{mode} / {:?} / {state}", self.sony.link)
+    }
+
+    fn turn(&mut self, minutes: u32, ms: u32) -> Result<bool> {
+        let mut handles: [HANDLE; 2] = [self.sony.event(); 2];
+        let count = if let Some(x) = &self.xbox {
+            handles[0] = x.event();
+            2
+        } else {
+            1
+        };
+        let event = wait(&handles[..count], ms)?;
+        if event == WAIT_TIMEOUT || event == count as u32 {
+            return Ok(false);
+        }
+        if event == 0
+            && let Some(x) = &mut self.xbox
+        {
+            let fb = x.feedback()?;
+            if fb != self.feedback {
+                self.sony.send(fb)?;
+                self.feedback = fb;
+                if fb.running() {
+                    self.idle = Idle::default()
+                }
+            }
+            return Ok(false);
+        }
+        let data = self.sony.read.finish()?;
+        let input = pad::parse(self.sony.link, data);
+        if self.dump > 0 {
+            warn(format!("{:02x?} {input:?}", data));
+            self.dump -= 1;
+        }
+        self.sony.next()?;
+        match input {
+            Ok(input) => {
+                self.invalid = 0;
+                self.battery = Some(input.battery);
+                if let Some(x) = &mut self.xbox {
+                    x.send(input.xbox)?;
+                    return Ok(self.idle.due(
+                        self.origin.elapsed(),
+                        minutes,
+                        self.sony.link,
+                        input,
+                        self.feedback.running(),
+                    ));
+                }
+            }
+            Err(e) => {
+                self.invalid += 1;
+                if self.invalid == 1 {
+                    warn(format!("invalid input: {e:?}"))
+                }
+                if self.invalid == 8
+                    && let Some(x) = &mut self.xbox
+                {
+                    x.send([0; 12])?
+                }
+                if self.invalid == 250 {
+                    return Err(Error::other("no valid extended reports"));
+                }
+            }
+        }
+        Ok(false)
+    }
+}
+
+fn settings() -> Result<PathBuf> {
+    Ok(PathBuf::from(
+        std::env::var_os("LOCALAPPDATA").ok_or_else(|| Error::other("LOCALAPPDATA missing"))?,
+    )
+    .join("dsdows-minutes.txt"))
+}
+
+fn load() -> Result<u32> {
+    match fs::read_to_string(settings()?) {
+        Ok(s) => s
+            .trim()
+            .parse()
+            .ok()
+            .filter(|m| MINUTES.contains(m))
+            .ok_or_else(|| Error::other("invalid inactivity setting")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(5),
+        Err(e) => Err(e),
+    }
+}
+
+fn run() -> Result<()> {
+    let dump = std::env::args_os().any(|s| s == "--dump");
+    let smoke = std::env::args_os().any(|s| s == "--smoke");
+    let deadline =
+        (smoke || dump).then(|| Instant::now() + Duration::from_secs(if smoke { 30 } else { 60 }));
+    let mut tray = Tray::new()?;
+    let mut minutes = load().unwrap_or_else(|e| {
+        warn(e);
+        5
+    });
+    let mut enabled = true;
+    let mut session: Option<Session> = None;
+    let mut scan = true;
+    let mut retries = 0;
+    let mut retry = None;
+    let mut status = "Waiting for DualSense".to_owned();
+    loop {
+        let now = Instant::now();
+        if deadline.is_some_and(|d| now >= d) {
+            break;
+        }
+        if retry.is_some_and(|d| now >= d) {
+            scan = true;
+            retry = None
+        }
+        let mut off = false;
+        while let Some(action) = tray.action()? {
+            match action {
+                EXIT => return Ok(()),
+                RESET => {
+                    session = None;
+                    scan = true;
+                    retries = 0;
+                }
+                SCAN => {
+                    scan = true;
+                    retries = 0;
+                }
+                TOGGLE => {
+                    enabled = !enabled;
+                    session = None;
+                    scan = enabled;
+                    retries = 0;
+                    retry = None;
+                }
+                MENU => {
+                    let label = if enabled {
+                        session
+                            .as_ref()
+                            .map(Session::status)
+                            .unwrap_or_else(|| status.clone())
+                    } else {
+                        "Stopped".into()
+                    };
+                    let bt = session
+                        .as_ref()
+                        .is_some_and(|s| s.sony.link == Link::Bluetooth);
+                    if let Err(e) = tray.show(&label, enabled, bt, minutes) {
+                        warn(e)
+                    }
+                }
+                OFF => off = true,
+                id if id >= TIME && MINUTES.contains(&((id - TIME) as u32)) => {
+                    minutes = (id - TIME) as u32;
+                    if let Some(s) = &mut session {
+                        s.idle = Idle::default()
+                    }
+                    if let Err(e) = settings().and_then(|p| fs::write(p, minutes.to_string())) {
+                        warn(e)
+                    }
+                }
+                _ => (),
+            }
+        }
+        if scan && enabled && session.is_none() {
+            scan = false;
+            status = "Waiting for DualSense".into();
+            match Session::connect(dump) {
+                Ok(Some(s)) => {
+                    session = Some(s);
+                    retry = None;
+                }
+                Ok(None) => (),
+                Err(e) => {
+                    status = format!("Connection error: {e}");
+                    warn(&status);
+                    if retries < 3 {
+                        retries += 1;
+                        retry = Some(Instant::now() + Duration::from_secs(1))
+                    }
+                }
+            }
+        }
+        let ms = deadline
+            .into_iter()
+            .chain(retry)
+            .min()
+            .map_or(u32::MAX, |d| {
+                d.saturating_duration_since(Instant::now()).as_millis() as u32
+            });
+        let Some(s) = &mut session else {
+            wait(&[], ms)?;
+            continue;
+        };
+        if !off {
+            match s.turn(minutes, ms) {
+                Ok(due) => off = due,
+                Err(e) => {
+                    warn(format!("session ended: {e}"));
+                    session = None;
+                    scan = false;
+                    if retries < 3 {
+                        retries += 1;
+                        retry = Some(Instant::now() + Duration::from_millis(750))
+                    }
+                    status = format!("Disconnected: {e}");
+                    continue;
+                }
+            }
+        }
+        if dump && s.dump == 0 {
+            break;
+        }
+        if off {
+            match radio::disconnect(&s.sony) {
+                Ok(()) => {
+                    session = None;
+                    scan = false;
+                    status = "Waiting for DualSense".into();
+                }
+                Err(e) => {
+                    warn(format!("disconnect: {e}"));
+                    s.idle = Idle::default();
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn main() -> std::process::ExitCode {
+    match run() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            warn(e);
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
