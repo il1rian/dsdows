@@ -202,6 +202,10 @@ fn run() -> Result<()> {
     let deadline =
         (smoke || dump).then(|| Instant::now() + Duration::from_secs(if smoke { 30 } else { 60 }));
     let hidden = std::env::args_os().any(|s| s == "--tray") || dump;
+    let exit = std::env::args_os().any(|s| s == "--exit");
+    let Some(_instance) = instance::start(hidden || smoke, exit)? else {
+        return Ok(());
+    };
     let mut tray = Tray::new(hidden)?;
     let mut dirty = true;
     let mut minutes = load().unwrap_or_else(|e| {

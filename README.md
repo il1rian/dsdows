@@ -3,7 +3,7 @@
 Native Windows x64 utility for one DualSense.
 
 1. Install [ViGEmBus 1.22.0](https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0) as administrator. The driver is retired. No ViGEmClient DLL is needed.
-2. Launch `dsdows.exe` as your normal user. Connect by USB or pair in Windows Bluetooth settings. The window shows the link, virtual controller status, battery estimate and charging state.
+2. Launch `dsdows.exe` as your normal user. Running it again requests the existing flyout. Duplicate `--tray` launches exit quietly. Connect by USB or pair in Windows Bluetooth settings. The window shows the link, virtual controller status, battery estimate and charging state.
 3. Left-click the battery in the Windows notification area to toggle the settings flyout. It opens above the icon without a taskbar or Alt+Tab entry. Click outside, press Escape or use the down arrow to dismiss it while the bridge keeps running. Right-click the tray battery for shortcuts.
 
 The blue Bluetooth button disconnects a wireless controller without unpairing it. The red power button exits dsdows. Turning off **Xbox 360 bridge** removes the virtual pad until you turn it back on.
@@ -37,7 +37,7 @@ cp "$CARGO_TARGET_DIR/$target/release/examples/xinput.exe" .
 ./dsdows.exe --smoke
 ```
 
-The timed run exits after 30 seconds. In PowerShell run `.\measure.ps1 | Format-Table` from the checkout with dsdows closed to measure it. Use `.\measure.ps1 -Tray | Format-Table` for a hidden launch. Repeat once disconnected and once connected and idle.
+Exit the running bridge first with its red button or `dsdows.exe --exit`. The timed run exits after 30 seconds. In PowerShell run `.\measure.ps1 | Format-Table` from the checkout with dsdows closed to measure it. Use `.\measure.ps1 -Tray | Format-Table` for a hidden launch. Repeat once disconnected and once connected and idle.
 
 ## Check on hardware
 

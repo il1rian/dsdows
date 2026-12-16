@@ -1,4 +1,5 @@
 mod flyout;
+pub mod instance;
 use crate::{
     design::{self, Theme, View},
     hid,
