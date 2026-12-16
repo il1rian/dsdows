@@ -1,0 +1,42 @@
+# dsdows
+
+Windows x64 tray bridge for one DualSense. Hardware validation is pending.
+
+1. Install [ViGEmBus 1.22.0](https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0) as administrator. The driver is retired. No ViGEmClient DLL is needed.
+2. Launch `dsdows.exe` once as your normal user. Look for the standard application icon with the **dsdows - DualSense bridge** tooltip, possibly under hidden icons.
+3. Connect by USB or pair in Windows Bluetooth settings. Click the tray icon for status, Stop/Start, Bluetooth power-off, inactivity, login startup and Exit. Stop stays stopped until Start or relaunch. After a driver install or repeated errors use Stop then Start.
+
+The physical pad stays visible. Disable other controller translation while testing. Cross/Circle/Square/Triangle map to A/B/X/Y. Create/Options map to Back/Start, PS to Guide. Sticks, clicks, hat, shoulders and analog triggers map directly.
+
+Auto-off defaults to five minutes. It applies only to a discharging Bluetooth pad with no active motors or meaningful input. USB power-off is disabled. Timeout persists in `%LOCALAPPDATA%\dsdows-minutes.txt`. Run at login toggles the current user's Run value named `dsdows`. Turn it off before moving or deleting the executable.
+
+## Build from Ubuntu in WSL2
+
+Use a checkout under /mnt/c, stable [rustup](https://rustup.rs/) with Clippy and rustfmt, and the x86_64 Ubuntu UCRT archive from [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw/releases/tag/20251216) extracted into ~/.local/llvm-mingw with its top directory stripped. The build here used Rust 1.100.1 and LLVM-MinGW 20251216. No sudo needed.
+
+```sh
+source ~/.cargo/env
+export PATH="$HOME/.local/llvm-mingw/bin:$PATH"
+export CARGO_TARGET_DIR="$HOME/dsdows-target"
+target=x86_64-pc-windows-gnullvm
+rustup target add "$target"
+cargo fmt --all --check
+cargo test -p pad
+cargo clippy -p pad -- -D warnings -D clippy::pedantic
+cargo clippy --workspace --all-targets --target "$target" -- -D warnings
+cargo build --locked --release -p dsdows --target "$target" --bins --examples
+cp "$CARGO_TARGET_DIR/$target/release/dsdows.exe" .
+cp "$CARGO_TARGET_DIR/$target/release/examples/xinput.exe" .
+./dsdows.exe --smoke
+```
+
+The timed run exits after 30 seconds. In PowerShell run `.\measure.ps1 | Format-Table` from the checkout with dsdows closed to measure it. Repeat once disconnected and once connected and idle.
+
+## Check on hardware
+
+* Close other bridges and disconnect other XInput pads. Start dsdows with the controller unplugged. Connect USB and check `joy.cpl` for one added Xbox 360 controller. Stop should remove it. Start should restore it.
+* Run `.\xinput.exe 0` from PowerShell with only the intended Xbox pad present. It pulses the large then small motor, then displays changes for 15 seconds. Slot numbers are zero-based. Check the center player light for slot 0, stick centers near zero, extremes -32768 and 32767, positive Y up, both triggers separately and together from 0 to 255, all eight hat positions and buttons. Standard XInput may reserve Guide.
+* Repeat over Bluetooth. Check battery status on and off a charger. Set one minute, move a stick at 45 seconds, then leave idle. Expect disconnect about a minute after release. Confirm USB and charging stay connected. Test manual power-off and reconnect with PS without pairing again. Sleep and wake Windows, unplug during play, reconnect and Exit. Check for stale pads after each change.
+* For input diagnosis, Exit first, then run `.\dsdows.exe --dump`. Move sticks and press buttons for ten seconds. Capture skips ViGEm and appends up to 250 sampled reports per connection to `%TEMP%\dsdows.log`, exiting after capture or 60 seconds. Review before sharing. Send the new lines with transport, controller model, firmware and actions. The same log contains normal errors. No pairing report bytes are logged.
+
+See [DESIGN.md](DESIGN.md) for protocol sources, assumptions and limits.
