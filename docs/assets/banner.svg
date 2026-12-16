@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-labelledby="title desc">
+  <title id="title">dsdows — DualSense to Xbox 360 bridge</title>
+  <desc id="desc">Dark cyberpunk banner with a yellow DSDOWS wordmark, a cyan signal-chain diagram, and small performance stats.</desc>
+
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#05080d"/>
+      <stop offset="0.55" stop-color="#0b1019"/>
+      <stop offset="1" stop-color="#101a28"/>
+    </linearGradient>
+    <linearGradient id="line" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#46eff4" stop-opacity="0"/>
+      <stop offset="0.2" stop-color="#46eff4"/>
+      <stop offset="0.8" stop-color="#ffe64a"/>
+      <stop offset="1" stop-color="#ffe64a" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#1b2b3c" stroke-width="1" opacity="0.55"/>
+    </pattern>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="7" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="24"/>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="320" fill="url(#bg)"/>
+  <rect width="1200" height="320" fill="url(#grid)" opacity="0.5"/>
+  <circle cx="1050" cy="50" r="180" fill="#46eff4" opacity="0.07" filter="url(#soft)"/>
+  <circle cx="120" cy="310" r="200" fill="#ffe64a" opacity="0.05" filter="url(#soft)"/>
+
+  <path d="M24 24h44M24 24v44" stroke="#46eff4" stroke-width="2" opacity="0.8"/>
+  <path d="M1176 296h-44M1176 296v-44" stroke="#ffe64a" stroke-width="2" opacity="0.8"/>
+
+  <g transform="translate(72 198) skewX(-10)">
+    <text x="0" y="0" font-family="'Segoe UI', 'Arial Black', sans-serif" font-size="132" font-weight="900" letter-spacing="-4" fill="#ffe64a" opacity="0.35" filter="url(#glow)">DSDOWS</text>
+    <text x="0" y="0" font-family="'Segoe UI', 'Arial Black', sans-serif" font-size="132" font-weight="900" letter-spacing="-4" fill="#ffe64a">DSDOWS</text>
+  </g>
+  <rect x="70" y="212" width="560" height="3" fill="url(#line)"/>
+
+  <text x="74" y="250" font-family="Consolas, 'Cascadia Mono', monospace" font-size="19" fill="#46eff4" letter-spacing="2.5">DUALSENSE &#8594; XBOX 360 // WINDOWS BRIDGE</text>
+  <text x="74" y="280" font-family="Consolas, 'Cascadia Mono', monospace" font-size="13" fill="#99aac2" letter-spacing="1.8">NATIVE WIN32 &#183; OVERLAPPED I/O &#183; X64 + ARM64</text>
+
+  <g font-family="Consolas, 'Cascadia Mono', monospace">
+    <rect x="720" y="70" width="180" height="54" rx="4" fill="#0b1019" stroke="#46eff4" stroke-width="2"/>
+    <text x="810" y="104" text-anchor="middle" font-size="17" fill="#46eff4" letter-spacing="2">DUALSENSE</text>
+    <text x="810" y="146" text-anchor="middle" font-size="11" fill="#99aac2" letter-spacing="2">USB / BLUETOOTH</text>
+
+    <path d="M906 97h38" stroke="#46eff4" stroke-width="2"/>
+    <path d="M936 89l10 8-10 8" fill="none" stroke="#46eff4" stroke-width="2"/>
+
+    <rect x="956" y="70" width="174" height="54" rx="4" fill="#0b1019" stroke="#ffe64a" stroke-width="2"/>
+    <text x="1043" y="104" text-anchor="middle" font-size="17" fill="#ffe64a" letter-spacing="2">XBOX 360</text>
+    <text x="1043" y="146" text-anchor="middle" font-size="11" fill="#99aac2" letter-spacing="2">XINPUT</text>
+
+    <text x="720" y="214" font-size="52" font-weight="700" fill="#64f5ae">~2.1 MB</text>
+    <text x="720" y="236" font-size="11" fill="#99aac2" letter-spacing="2">IDLE WORKING SET</text>
+
+    <text x="940" y="214" font-size="52" font-weight="700" fill="#ffe64a">0%</text>
+    <text x="940" y="236" font-size="11" fill="#99aac2" letter-spacing="2">IDLE CPU</text>
+
+    <text x="720" y="278" font-size="11" fill="#506075" letter-spacing="2">SINGLE PROCESS // NO TELEMETRY</text>
+  </g>
+
+  <rect x="70" y="296" width="1060" height="1" fill="#2b394d"/>
+  <text x="1130" y="288" text-anchor="end" font-family="Consolas, 'Cascadia Mono', monospace" font-size="10" fill="#506075" letter-spacing="2">DSDOWS // WINDOWS 10 / 11</text>
+</svg>
