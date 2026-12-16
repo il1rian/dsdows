@@ -4,13 +4,13 @@ Native Windows x64 utility for one DualSense.
 
 1. Install [ViGEmBus 1.22.0](https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0) as administrator. The driver is retired. No ViGEmClient DLL is needed.
 2. Launch `dsdows.exe` as your normal user. Connect by USB or pair in Windows Bluetooth settings. The window shows the link, virtual controller status, battery estimate and charging state.
-3. Close the window or press Escape to keep playing in the background. Left-click the tray battery to reopen it. Right-click for shortcuts. Turning off **Xbox 360 bridge** removes the virtual pad until Start or relaunch. **Exit** quits the program.
+3. Close the window or press Escape to keep playing in the background. Left-click the tray battery to reopen it. Right-click for shortcuts. Turning off **Xbox 360 bridge** removes the virtual pad until Start or relaunch. The **…** menu holds Bluetooth power-off and Exit. Drag the top strip to move the window.
 
-The landscape tray battery shows one bar for 1–33%, two for 34–66% and three for 67–100%. A gray empty outline means no reading. Bars are white, amber at 15% or below and green while charging. Hover for the numerical estimate. The dark window requests Windows 11 Mica and falls back to solid charcoal. Use `--tray` to start hidden. New Run at login entries use this option.
+The landscape tray battery shows one bar for 1–33%, two for 34–66% and three for 67–100%. A gray empty outline means no reading. Bars are white, amber at 15% or below and green while charging. Hover for the numerical estimate. The dark window is slightly transparent. Use `--tray` to start hidden. New Run at login entries use this option.
 
 The physical pad stays visible. Disable other controller translation while testing. Cross/Circle/Square/Triangle map to A/B/X/Y. Create/Options map to Back/Start, PS to Guide. Sticks, clicks, hat, shoulders and analog triggers map directly.
 
-Auto-off defaults to five minutes. It applies only to a discharging Bluetooth pad with no active motors or meaningful input. USB power-off is disabled. Timeout persists in `%LOCALAPPDATA%\dsdows-minutes.txt`. Run at login toggles the current user's Run value named `dsdows`. Turn it off before moving or deleting the executable.
+Auto-off defaults to five minutes. Enter 0 to disable or 1–9999 whole minutes. Press Enter or leave the field to apply, or use the minus and plus buttons. It applies only to a discharging Bluetooth pad with no active motors or meaningful input. USB power-off is disabled. Timeout persists in `%LOCALAPPDATA%\dsdows-minutes.txt`. Run at login toggles the current user's Run value named `dsdows`. Turn it off before moving or deleting the executable.
 
 ## Build from Ubuntu in WSL2
 

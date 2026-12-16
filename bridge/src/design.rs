@@ -1,18 +1,21 @@
 mod paint;
 use crate::{
-    icon,
     io::check,
-    tray::{EXIT, LOGIN, OFF, TIME, TOGGLE},
+    tray::{HIDE, LOGIN, MENU, MINIMIZE, MINUS, OFF, PLUS, TOGGLE},
 };
 use pad::Battery;
 use paint::{Canvas, Renderer};
 use std::{cell::RefCell, io::Result};
 use windows_sys::Win32::{Foundation::HWND, Graphics::Gdi::*, UI::Controls::*};
 
-const WHITE: u32 = 0xfff5_f8ff;
-const SOFT: u32 = 0xffb5_c4da;
-const ACCENT: u32 = 0xff8f_c4ff;
-const PANEL: u32 = 0xff2c_3039;
+const BASE: u32 = 0xff0b_1019;
+const WHITE: u32 = 0xfff2_f6ff;
+const MUTED: u32 = 0xff99_aac2;
+const LINE: u32 = 0xff2b_394d;
+const CYAN: u32 = 0xff46_eff4;
+const YELLOW: u32 = 0xffff_e64a;
+const GREEN: u32 = 0xff64_f5ae;
+const FIELD: u32 = 0xff1b_2b3c;
 
 pub fn transport(link: pad::Link) -> &'static str {
     match link {
@@ -28,7 +31,6 @@ pub struct View {
     pub battery: Option<Battery>,
     pub enabled: bool,
     pub login: bool,
-    pub minutes: u32,
 }
 
 thread_local! {
@@ -65,11 +67,16 @@ impl Drop for Theme {
     }
 }
 
-pub fn background(dc: HDC) -> isize {
-    let mica = UI.with_borrow(|ui| ui.as_ref().is_some_and(|(r, _)| r.mica));
-    // SAFETY: dialog manager supplies this DC. Stock brushes remain system-owned.
+pub fn background(dc: HDC, edit: bool) -> isize {
+    let rgb = |argb: u32| argb.swap_bytes() >> 8;
+    let color = rgb(if edit { FIELD } else { BASE });
+    // SAFETY: the dialog supplies the DC. The stock brush is system-owned.
     unsafe {
-        SetDCBrushColor(dc, if mica { 0 } else { 0x0026_201e });
+        SetDCBrushColor(dc, color);
+        if edit {
+            SetTextColor(dc, rgb(CYAN));
+            SetBkColor(dc, color);
+        }
         GetStockObject(DC_BRUSH) as isize
     }
 }
@@ -79,14 +86,39 @@ pub fn draw(item: &DRAWITEMSTRUCT) -> Result<()> {
         let Some((renderer, state)) = ui else {
             return Ok(());
         };
+        if item.CtlType == ODT_MENU {
+            return renderer.render(item, 216., |c| {
+                let area = [0., 0., c.width, c.height];
+                let ink = if item.itemState & (ODS_DISABLED | ODS_GRAYED) != 0 {
+                    MUTED
+                } else {
+                    WHITE
+                };
+                if item.itemState & ODS_SELECTED != 0 {
+                    c.rounded(area, 0., FIELD)?
+                }
+                let label = if item.itemID as usize == OFF {
+                    "Power off controller"
+                } else {
+                    "Exit dsdows"
+                };
+                c.text(
+                    label,
+                    [10., 0., c.width - 12., c.height],
+                    15.,
+                    ink,
+                    false,
+                    false,
+                )
+            });
+        }
         let id = item.CtlID as usize;
         let units = match id {
-            25 => 80,
-            100 => 40,
-            101 | 105 | 110 | 130 => 35,
-            OFF => 170,
-            EXIT => 84,
-            _ => 260,
+            21 => 207,
+            MENU | MINIMIZE | HIDE => 23,
+            25 => 175,
+            PLUS | MINUS => 19,
+            _ => 252,
         };
         renderer.render(item, units as f32 * 1.8, |c| {
             state.paint(c, id, item.itemState)
@@ -94,167 +126,256 @@ pub fn draw(item: &DRAWITEMSTRUCT) -> Result<()> {
     })
 }
 
+// Slanted lettering for the draggable title strip, drawn on a 14-unit grid.
+fn wordmark(c: &Canvas) -> Result<()> {
+    let top = (c.height - 14.) / 2.;
+    let mut x = 19.;
+    for ch in "DSDOWS".chars() {
+        let shape = |points: &[[f32; 2]], ink| {
+            let path: Vec<_> = points
+                .iter()
+                .map(|&[u, v]| [x + u + (14. - v) * 0.23, top + v])
+                .collect();
+            c.polygon(&path, ink)
+        };
+        match ch {
+            'D' | 'O' => {
+                let cut = if ch == 'D' { 0. } else { 3. };
+                shape(
+                    &[
+                        [cut, 0.],
+                        [12., 0.],
+                        [15., 3.],
+                        [15., 11.],
+                        [12., 14.],
+                        [cut, 14.],
+                        [0., 14. - cut],
+                        [0., cut],
+                    ],
+                    YELLOW,
+                )?;
+                shape(
+                    &[
+                        [4., 3.5],
+                        [10., 3.5],
+                        [11., 4.5],
+                        [11., 9.5],
+                        [10., 10.5],
+                        [4., 10.5],
+                    ],
+                    BASE,
+                )?;
+            }
+            'W' => shape(
+                &[
+                    [0., 0.],
+                    [4., 0.],
+                    [5., 9.],
+                    [8., 4.],
+                    [10., 4.],
+                    [12., 9.],
+                    [14., 0.],
+                    [18., 0.],
+                    [15., 14.],
+                    [11., 14.],
+                    [9., 10.],
+                    [7., 14.],
+                    [2., 14.],
+                ],
+                YELLOW,
+            )?,
+            _ => shape(
+                &[
+                    [3., 0.],
+                    [15., 0.],
+                    [14., 3.5],
+                    [4., 3.5],
+                    [4., 5.],
+                    [13., 6.],
+                    [15., 8.],
+                    [15., 11.],
+                    [12., 14.],
+                    [0., 14.],
+                    [1., 10.5],
+                    [11., 10.5],
+                    [11., 9.],
+                    [2., 8.],
+                    [0., 6.],
+                    [0., 3.],
+                ],
+                YELLOW,
+            )?,
+        }
+        x += if ch == 'W' { 20. } else { 17. };
+    }
+    c.rounded([x + 13., top + 7., c.width - x - 22., 1.], 0., LINE)
+}
+
 impl View {
     fn paint(&self, c: &Canvas, id: usize, flags: u32) -> Result<()> {
-        let w = c.width;
-        let h = c.height;
+        let (w, h) = (c.width, c.height);
         let focus = flags & ODS_FOCUS != 0 && flags & ODS_NOFOCUSRECT == 0;
         let down = flags & ODS_SELECTED != 0;
         let disabled = flags & ODS_DISABLED != 0;
-        let ink = if disabled { 0xff8c_929f } else { WHITE };
-        let bg = if down {
-            0xff41_4e62
-        } else if focus {
-            0xff38_4353
+        let fg = if disabled {
+            MUTED
+        } else if focus || down {
+            CYAN
         } else {
-            PANEL
+            WHITE
         };
-        let frame = |radius: f32, color: u32| -> Result<()> {
-            if focus {
-                c.rounded([0., 0., w, h], radius, ACCENT)?;
-                c.rounded([1.5, 1.5, w - 3., h - 3.], radius - 1., color)
-            } else {
-                c.rounded([0., 0., w, h], radius, color)
-            }
-        };
+        let mid = h / 2.;
         match id {
-            20 => self.hero(c),
-            TOGGLE | LOGIN => {
+            21 => wordmark(c),
+            20 => self.connection(c),
+            MENU | MINIMIZE | HIDE | MINUS | PLUS => {
+                let field = matches!(id, MINUS | PLUS);
+                if field || down || focus {
+                    c.rounded([0., 0., w, h], 0., if down { LINE } else { FIELD })?
+                }
+                let ink = if field { CYAN } else { fg };
+                let x = w / 2.;
+                match id {
+                    MENU => {
+                        for i in [-6., 0., 6.] {
+                            c.rounded([x + i - 1.5, mid - 1.5, 3., 3.], 1.5, ink)?
+                        }
+                    }
+                    HIDE => {
+                        for s in [-1., 1.] {
+                            c.polygon(
+                                &[
+                                    [x - 6., mid - s * 5.],
+                                    [x - 5., mid - s * 6.],
+                                    [x + 6., mid + s * 5.],
+                                    [x + 5., mid + s * 6.],
+                                ],
+                                ink,
+                            )?
+                        }
+                    }
+                    _ => {
+                        c.rounded([x - 6., mid - 1., 12., 2.], 0., ink)?;
+                        if id == PLUS {
+                            c.rounded([x - 1., mid - 6., 2., 12.], 0., ink)?
+                        }
+                    }
+                }
+                Ok(())
+            }
+            LOGIN | TOGGLE => {
                 let bridge = id == TOGGLE;
                 let on = if bridge { self.enabled } else { self.login };
-                frame(9., bg)?;
-                let title = if bridge {
-                    "Xbox 360 bridge"
-                } else {
-                    "Run at login"
-                };
+                if down || focus {
+                    c.rounded([0., 0., w, h], 0., FIELD)?
+                }
                 c.text(
-                    title,
-                    [14., 0., w - 110., if bridge { h * 0.64 } else { h }],
-                    15.,
-                    ink,
+                    if bridge {
+                        "Xbox 360 bridge"
+                    } else {
+                        "Run at login"
+                    },
+                    [0., 0., 180., h],
+                    16.,
+                    fg,
                     false,
                     false,
                 )?;
-                if bridge {
+                if bridge && self.link.is_some() {
+                    let active = self.status == "Virtual controller active";
+                    let label = if active {
+                        "ACTIVE"
+                    } else {
+                        self.status.as_str()
+                    };
                     c.text(
-                        &self.status,
-                        [14., h * 0.47, w - 88., h * 0.43],
-                        12.5,
-                        SOFT,
+                        label,
+                        [186., 0., 190., h],
+                        13.,
+                        if active { CYAN } else { YELLOW },
                         false,
-                        false,
+                        true,
                     )?;
                 }
-                let x = w - 59.;
-                c.rounded(
-                    [x, h / 2. - 11., 42., 22.],
-                    11.,
-                    if on { ACCENT } else { 0xff606977 },
+                let x = w - 46.;
+                let edge = if on { CYAN } else { 0xff506075 };
+                c.polygon(
+                    &[
+                        [x + 4., mid - 10.],
+                        [w, mid - 10.],
+                        [w - 4., mid + 10.],
+                        [x, mid + 10.],
+                    ],
+                    edge,
                 )?;
-                c.rounded(
-                    [x + if on { 23. } else { 3. }, h / 2. - 8., 16., 16.],
-                    8.,
-                    if on { 0xff10233b } else { WHITE },
-                )
+                let left = x + if on { 25. } else { 4. };
+                c.polygon(
+                    &[
+                        [left + 3., mid - 7.],
+                        [left + 17., mid - 7.],
+                        [left + 14., mid + 7.],
+                        [left, mid + 7.],
+                    ],
+                    if on { BASE } else { WHITE },
+                )?;
+                c.rounded([0., h - 1., w, 1.], 0., LINE)
             }
             25 => {
-                c.rounded([0., 0., w, h], 9., PANEL)?;
-                c.rounded([w - 12., 0., 12., h], 0., PANEL)?;
-                c.text("Auto-off", [14., 0., w - 18., h], 15., WHITE, false, false)
-            }
-            TIME..=130 => {
-                let m = (id - TIME) as u32;
-                let active = m == self.minutes;
-                let label = if m == 0 {
-                    "Off".to_owned()
-                } else {
-                    format!("{m} min")
-                };
-                c.rounded([0., 0., w, h], if m == 30 { 9. } else { 0. }, PANEL)?;
-                if m == 30 {
-                    c.rounded([0., 0., 12., h], 0., PANEL)?
-                }
-                let inset = if m == 30 { 6. } else { 2. };
-                let tone = if active {
-                    ACCENT
-                } else if focus || down {
-                    0xff506483
-                } else {
-                    0xff363b46
-                };
-                c.rounded([2., 7., w - 2. - inset, h - 14.], 6., tone)?;
+                c.text("Auto-off", [0., 0., 96., h], 16., WHITE, false, false)?;
                 c.text(
-                    &label,
-                    [0., 0., w - inset + 2., h],
+                    "MINUTES  /  0 = OFF",
+                    [101., 0., 207., h],
                     13.,
-                    if active { 0xff10233b } else { WHITE },
-                    active,
-                    true,
+                    MUTED,
+                    false,
+                    false,
                 )
-            }
-            OFF | EXIT => {
-                let color = if id == OFF && !disabled && !focus && !down {
-                    0xff344c6c
-                } else {
-                    bg
-                };
-                frame(9., color)?;
-                let label = if id == OFF {
-                    "Power off controller"
-                } else {
-                    "Exit"
-                };
-                c.text(label, [0., 0., w, h], 14., ink, false, true)
             }
             _ => Ok(()),
         }
     }
 
-    fn hero(&self, c: &Canvas) -> Result<()> {
-        c.banner()?;
-        c.controller()?;
-        let mid = c.height / 2.;
-        let link = self.link.map(transport);
-        let badge = link.unwrap_or(if self.enabled {
-            "Not connected"
+    fn connection(&self, c: &Canvas) -> Result<()> {
+        let (w, h) = (c.width, c.height);
+        let connected = self.link.is_some();
+        let ink = if connected { GREEN } else { MUTED };
+        let label = if connected {
+            "Connected"
+        } else if self.enabled {
+            "Disconnected"
         } else {
             "Stopped"
-        });
-        c.rounded(
-            [24., mid - 48., 8., 8.],
-            4.,
-            if link.is_some() { 0xff67efb9 } else { SOFT },
-        )?;
-        c.text(badge, [38., mid - 59., 173., 30.], 14., WHITE, false, false)?;
-        c.text(
-            "DualSense",
-            [18., mid - 25., 221., 46.],
-            32.,
-            WHITE,
-            true,
-            false,
-        )?;
-        let y = mid + 40.;
-        c.rounded([24., y - 7., 26., 14.], 3., WHITE)?;
-        c.rounded([25.5, y - 5.5, 23., 11.], 1.5, 0xff21334e)?;
-        c.rounded([51., y - 3., 2., 6.], 1., WHITE)?;
-        for n in 0..icon::bars(self.battery) {
-            c.rounded([27. + n as f32 * 7., y - 4., 5.8, 8.], 0.7, WHITE)?;
-        }
-        let battery = match self.battery {
-            Some(Battery::Discharging(n)) => format!("{n}%"),
-            Some(Battery::Charging(n)) => format!("{n}%  Charging"),
-            Some(Battery::Full) => "100%  Full".into(),
-            _ => "Unavailable".into(),
         };
-        c.text(
-            &battery,
-            [60., y - 15., 165., 30.],
-            16.,
-            WHITE,
-            false,
-            false,
-        )
+        c.rounded([3., h / 2. - 4.5, 9., 9.], 4.5, ink)?;
+        c.text(label, [20., 0., 204., h], 23., ink, true, false)?;
+        if let Some(link) = self.link {
+            c.rounded([155., h / 2. - 2., 4., 4.], 2., MUTED)?;
+            let text = match self.battery {
+                Some(Battery::Full) => "100%".into(),
+                Some(Battery::Charging(n)) => format!("{n}% +"),
+                Some(Battery::Discharging(n)) => format!("{n}%"),
+                _ => "--%".into(),
+            };
+            c.text(&text, [170., 0., 128., h], 22., WHITE, true, false)?;
+            c.text(
+                &transport(link).to_uppercase(),
+                [w - 98., 0., 98., h],
+                15.,
+                CYAN,
+                true,
+                true,
+            )?;
+        } else if self.enabled && self.status != "Waiting for DualSense" {
+            c.text(
+                &self.status,
+                [200., 0., w - 202., h],
+                13.,
+                YELLOW,
+                false,
+                false,
+            )?;
+        }
+        c.rounded([0., h - 2., w, 1.], 0., LINE)?;
+        c.rounded([0., h - 3., 40., 2.], 0., YELLOW)
     }
 }

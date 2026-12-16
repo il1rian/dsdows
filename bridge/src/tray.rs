@@ -14,13 +14,14 @@ use windows_sys::{
     Win32::{
         Foundation::*,
         System::LibraryLoader::GetModuleHandleW,
-        UI::Controls::DRAWITEMSTRUCT,
-        UI::Input::KeyboardAndMouse::EnableWindow,
+        UI::Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT, ODT_MENU},
+        UI::Input::KeyboardAndMouse::{EnableWindow, ReleaseCapture},
         UI::{Shell::*, WindowsAndMessaging::*},
     },
     core::w,
 };
 
+pub const MORE: usize = 12;
 const OPEN: usize = 9;
 
 const ICON: u32 = WM_APP + 1;
@@ -33,8 +34,12 @@ pub const EXIT: usize = 4;
 pub const TOGGLE: usize = 5;
 pub const OFF: usize = 6;
 pub const LOGIN: usize = 8;
-pub const TIME: usize = 100;
-pub const MINUTES: [u32; 5] = [0, 1, 5, 10, 30];
+pub const MINIMIZE: usize = 10;
+pub const HIDE: usize = 11;
+pub const MINUS: usize = 26;
+pub const EDIT: usize = 27;
+pub const PLUS: usize = 28;
+pub const MAX_MINUTES: u32 = 9999;
 
 unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: usize, l: isize) -> isize {
     // SAFETY: messages are forwarded unchanged or converted to value-only actions.
@@ -48,16 +53,44 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: usize, l: isize) ->
             WM_POWERBROADCAST if w == 4 => SUSPEND,
             WM_POWERBROADCAST if matches!(w, 7 | 18) => RESUME,
             WM_INITDIALOG => return 1,
-            WM_CLOSE => {
-                ShowWindow(hwnd, SW_HIDE);
+            WM_CLOSE => HIDE,
+            WM_LBUTTONDOWN => {
+                ReleaseCapture();
+                SendMessageW(
+                    hwnd,
+                    WM_NCLBUTTONDOWN,
+                    HTCAPTION as usize,
+                    GetMessagePos() as isize,
+                );
                 return 1;
             }
             WM_ENDSESSION if w != 0 => EXIT,
-            WM_COMMAND if w & 0xffff == 2 => {
-                ShowWindow(hwnd, SW_HIDE);
+            WM_COMMAND if w & 0xffff == 2 => HIDE,
+            WM_COMMAND if w & 0xffff == MINIMIZE => {
+                ShowWindow(hwnd, SW_MINIMIZE);
                 return 1;
             }
-            WM_CTLCOLORDLG => return design::background(w as _),
+            WM_COMMAND if w & 0xffff == EDIT && w >> 16 == EN_KILLFOCUS as usize => EDIT,
+            WM_CTLCOLORDLG => return design::background(w as _, false),
+            WM_CTLCOLOREDIT => return design::background(w as _, true),
+            WM_COMMAND if w == MENU => MORE,
+            WM_MEASUREITEM if l != 0 => {
+                let item = &mut *(l as *mut MEASUREITEMSTRUCT);
+                if item.CtlType != ODT_MENU {
+                    return 0;
+                }
+                let mut bounds = RECT {
+                    right: 115,
+                    bottom: 16,
+                    ..Default::default()
+                };
+                if MapDialogRect(hwnd, &mut bounds) == 0 {
+                    return 0;
+                }
+                item.itemWidth = bounds.right as u32;
+                item.itemHeight = bounds.bottom as u32;
+                return 1;
+            }
             WM_DRAWITEM if l != 0 => {
                 // SAFETY: WM_DRAWITEM supplies a borrowed DRAWITEMSTRUCT for this call.
                 if let Err(e) = design::draw(&*(l as *const DRAWITEMSTRUCT)) {
@@ -105,6 +138,7 @@ pub struct Tray {
     window: Window,
     theme: Theme,
     image: Icon,
+    minutes: Option<u32>,
     subscription: HDEVNOTIFY,
     icon: NOTIFYICONDATAW,
     restart: u32,
@@ -128,7 +162,10 @@ impl Tray {
                 return Err(Error::last_os_error());
             }
             let window = Window(hwnd);
+            check(SetWindowTextW(hwnd, w!("dsdows")))?;
             let theme = Theme::start(hwnd)?;
+            const LIMIT_TEXT: u32 = 0x00c5;
+            SendDlgItemMessageW(hwnd, EDIT as i32, LIMIT_TEXT, 4, 0);
             let restart = RegisterWindowMessageW(w!("TaskbarCreated"));
             if restart == 0 {
                 return Err(Error::last_os_error());
@@ -160,6 +197,7 @@ impl Tray {
             let tray = Self {
                 window,
                 theme,
+                minutes: None,
                 image,
                 subscription,
                 icon,
@@ -171,6 +209,33 @@ impl Tray {
                 ShowWindow(hwnd, SW_SHOW);
             }
             Ok(tray)
+        }
+    }
+
+    pub fn hide(&self) {
+        // SAFETY: this thread owns the modeless window.
+        unsafe {
+            ShowWindow(self.window.0, SW_HIDE);
+        }
+    }
+
+    pub fn read_timeout(&mut self, current: u32, action: usize) -> u32 {
+        let mut text = [0; 6];
+        // SAFETY: text holds six UTF-16 units including the terminator.
+        let n = unsafe {
+            GetDlgItemTextW(
+                self.window.0,
+                EDIT as i32,
+                text.as_mut_ptr(),
+                text.len() as i32,
+            )
+        };
+        self.minutes = None;
+        let m = parse_minutes(&String::from_utf16_lossy(&text[..n as usize])).unwrap_or(current);
+        match action {
+            MINUS => m.saturating_sub(1),
+            PLUS => (m + 1).min(MAX_MINUTES),
+            _ => m,
         }
     }
 
@@ -191,7 +256,7 @@ impl Tray {
             Some(Battery::Full) => "Full",
             _ => "Battery",
         };
-        let wireless = link == Some(pad::Link::Bluetooth);
+
         let tip = match link {
             Some(link) => format!(
                 "dsdows - {} / {status} - {percent} {state}",
@@ -224,7 +289,10 @@ impl Tray {
                 })
                 .as_ptr(),
             ))?;
-            EnableWindow(GetDlgItem(h, OFF as i32), i32::from(wireless));
+            if self.minutes != Some(timeout) {
+                check(SetDlgItemInt(h, EDIT as i32, timeout, 0))?;
+                self.minutes = Some(timeout);
+            }
             EnableWindow(GetDlgItem(h, LOGIN as i32), i32::from(login.is_some()));
         }
         self.theme.refresh(
@@ -234,7 +302,6 @@ impl Tray {
                 link,
                 battery,
                 enabled,
-                minutes: timeout,
                 login: login == Some(true),
             },
         )
@@ -246,6 +313,7 @@ impl Tray {
         enabled: bool,
         wireless: bool,
         timeout: u32,
+        compact: bool,
     ) -> Result<()> {
         // SAFETY: all strings are terminated and copied by AppendMenuW. A
         // modeless popup stays owned until the next invocation or shutdown.
@@ -266,55 +334,62 @@ impl Tray {
                 let text: Vec<_> = label.encode_utf16().chain([0]).collect();
                 check(AppendMenuW(h, flags, id, text.as_ptr()))
             };
-            item(0, status, MF_GRAYED)?;
-            item(OPEN, "Open dsdows", 0)?;
-            item(
-                TOGGLE,
-                if enabled {
-                    "Stop bridge"
-                } else {
-                    "Start bridge"
-                },
-                0,
-            )?;
-            item(
-                OFF,
-                "Power off controller (Bluetooth)",
-                if wireless { 0 } else { MF_GRAYED },
-            )?;
-            item(0, "", MF_SEPARATOR)?;
-            for m in MINUTES {
-                let label = if m == 0 {
-                    "Auto-off disabled".to_owned()
-                } else {
-                    format!("Auto-off after {m} min")
-                };
-                item(
-                    TIME + m as usize,
-                    &label,
-                    if m == timeout { MF_CHECKED } else { 0 },
-                )?;
-            }
-            item(0, "", MF_SEPARATOR)?;
-            let flags = match crate::login::enabled() {
-                Ok(true) => MF_CHECKED,
-                Ok(false) => 0,
-                Err(e) => {
-                    warn(e);
-                    MF_GRAYED
-                }
-            };
-            item(LOGIN, "Run at login", flags)?;
-            item(EXIT, "Exit", 0)?;
-            let mut p = POINT::default();
-            check(GetCursorPos(&mut p))?;
             let hwnd = self.window.0;
+            let mut p = POINT::default();
+            if compact {
+                let mut bounds = RECT::default();
+                check(GetWindowRect(GetDlgItem(hwnd, MENU as i32), &mut bounds))?;
+                p.x = bounds.right;
+                p.y = bounds.bottom;
+                check(AppendMenuW(
+                    h,
+                    MF_OWNERDRAW | if wireless { 0 } else { MF_GRAYED },
+                    OFF,
+                    null(),
+                ))?;
+                check(AppendMenuW(h, MF_OWNERDRAW, EXIT, null()))?;
+            } else {
+                item(0, status, MF_GRAYED)?;
+                item(OPEN, "Open dsdows", 0)?;
+                item(
+                    TOGGLE,
+                    if enabled {
+                        "Stop bridge"
+                    } else {
+                        "Start bridge"
+                    },
+                    0,
+                )?;
+                item(
+                    OFF,
+                    "Power off controller (Bluetooth)",
+                    if wireless { 0 } else { MF_GRAYED },
+                )?;
+                item(0, "", MF_SEPARATOR)?;
+                let delay = if timeout == 0 {
+                    "Auto-off disabled".into()
+                } else {
+                    format!("Auto-off after {timeout} min")
+                };
+                item(0, &delay, MF_GRAYED)?;
+                let flags = match crate::login::enabled() {
+                    Ok(true) => MF_CHECKED,
+                    Ok(false) => 0,
+                    Err(e) => {
+                        warn(e);
+                        MF_GRAYED
+                    }
+                };
+                item(LOGIN, "Run at login", flags)?;
+                item(EXIT, "Exit", 0)?;
+                check(GetCursorPos(&mut p))?;
+            }
             if SetForegroundWindow(hwnd) == 0 {
                 warn("cannot foreground tray menu")
             }
             check(TrackPopupMenu(
                 h,
-                TPM_RIGHTBUTTON,
+                TPM_RIGHTBUTTON | if compact { TPM_RIGHTALIGN } else { 0 },
                 p.x,
                 p.y,
                 0,
@@ -340,6 +415,11 @@ impl Tray {
                         }
                     }
                     ACTION => return Ok(Some(m.wParam)),
+                    WM_KEYDOWN
+                        if m.wParam == 13 && m.hwnd == GetDlgItem(self.window.0, EDIT as i32) =>
+                    {
+                        return Ok(Some(EDIT));
+                    }
                     id if id == self.restart => check(Shell_NotifyIconW(NIM_ADD, &self.icon))?,
                     _ => {
                         if IsDialogMessageW(self.window.0, &m) != 0 {
@@ -384,5 +464,23 @@ pub fn wait(events: &[HANDLE], ms: u32) -> Result<u32> {
         Err(Error::last_os_error())
     } else {
         Ok(result)
+    }
+}
+
+pub fn parse_minutes(s: &str) -> Option<u32> {
+    s.parse().ok().filter(|&m| m <= MAX_MINUTES)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn custom_minutes() {
+        for n in [0, 1, 7, 42, 9999] {
+            assert_eq!(parse_minutes(&n.to_string()), Some(n))
+        }
+        for bad in ["", "-1", "5m", "0.5", "10000"] {
+            assert_eq!(parse_minutes(bad), None)
+        }
     }
 }

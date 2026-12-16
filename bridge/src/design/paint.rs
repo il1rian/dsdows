@@ -1,17 +1,16 @@
-//! GDI+ draws into a premultiplied buffer so the unpainted pixels reveal Mica.
+//! Double-buffer each control; the window manager applies opacity to the result.
 use crate::warn;
 use std::{
-    ffi::c_void,
     io::{Error, Result},
     ptr::null_mut,
 };
 use windows_sys::{
     Win32::{
         Foundation::HWND,
-        Graphics::{Dwm::*, Gdi::*, GdiPlus::*},
+        Graphics::{Gdi::*, GdiPlus::*},
         UI::{
-            Controls::{DRAWITEMSTRUCT, MARGINS},
-            Shell::SHCreateMemStream,
+            Controls::DRAWITEMSTRUCT,
+            WindowsAndMessaging::{LWA_ALPHA, SetLayeredWindowAttributes},
         },
     },
     core::w,
@@ -54,36 +53,18 @@ impl Drop for Runtime {
     }
 }
 
-struct Stream(*mut c_void);
-impl Drop for Stream {
-    fn drop(&mut self) {
-        // SAFETY: SHCreateMemStream returns an owned IStream. Its first three
-        // vtable slots are IUnknown's QueryInterface, AddRef and Release.
-        unsafe {
-            type Release = unsafe extern "system" fn(*mut c_void) -> u32;
-            let table = *self.0.cast::<*const Release>();
-            (*table.add(2))(self.0);
-        }
-    }
-}
-
 pub struct Renderer {
-    art: Image,
-    _stream: Stream,
     family: Family,
     _runtime: Runtime,
-    pub mica: bool,
 }
 
 impl Renderer {
     pub fn new(hwnd: HWND) -> Result<Self> {
-        const PNG: &[u8] = include_bytes!("../../controller.png");
         let mut token = 0;
-        let mut image = null_mut();
         let mut family = null_mut();
-        // SAFETY: allocation outputs are initialized on success. Fields are
-        // dropped in dependency order, keeping the PNG stream and runtime alive.
+        // SAFETY: this dialog has WS_EX_LAYERED and the font is dropped before shutdown.
         unsafe {
+            crate::io::check(SetLayeredWindowAttributes(hwnd, 0, 232, LWA_ALPHA))?;
             ok(GdiplusStartup(
                 &mut token,
                 &GdiplusStartupInput {
@@ -93,39 +74,14 @@ impl Renderer {
                 null_mut(),
             ))?;
             let runtime = Runtime(token);
-            let raw = SHCreateMemStream(PNG.as_ptr(), PNG.len() as u32);
-            if raw.is_null() {
-                return Err(Error::other("PNG stream failed"));
-            }
-            let stream = Stream(raw);
-            ok(GdipCreateBitmapFromStream(stream.0, &mut image))?;
-            let art = Image(image.cast());
             ok(GdipCreateFontFamilyFromName(
-                w!("Segoe UI"),
+                w!("Consolas"),
                 null_mut(),
                 &mut family,
             ))?;
-            let attribute = |key: i32, value: i32| {
-                DwmSetWindowAttribute(hwnd, key as u32, (&raw const value).cast(), 4)
-            };
-            let margins = MARGINS {
-                cxLeftWidth: -1,
-                cxRightWidth: -1,
-                cyTopHeight: -1,
-                cyBottomHeight: -1,
-            };
-            let mica = attribute(DWMWA_USE_IMMERSIVE_DARK_MODE, 1) >= 0
-                && attribute(DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_MAINWINDOW) >= 0
-                && DwmExtendFrameIntoClientArea(hwnd, &margins) >= 0;
-            if !mica {
-                warn("Using solid dark background. Mica unavailable.")
-            }
             Result::Ok(Self {
-                art,
-                _stream: stream,
                 family: Family(family),
                 _runtime: runtime,
-                mica,
             })
         }
     }
@@ -142,7 +98,7 @@ impl Renderer {
             return Err(Error::other("invalid control bounds"));
         }
         let scale = w as f32 / logical_width;
-        let mut pixels = vec![if self.mica { 0u32 } else { 0xff1e_2026 }; (w * h) as usize];
+        let mut pixels = vec![super::BASE; (w * h) as usize];
         let mut bitmap = null_mut();
         let mut g = null_mut();
         // SAFETY: 32bpp PARGB with a four-byte aligned stride. The Vec stays
@@ -235,21 +191,19 @@ impl Canvas<'_> {
     pub fn rounded(&self, area: [f32; 4], r: f32, color: u32) -> Result<()> {
         self.shape(area, r, solid(color)?)
     }
-    pub fn banner(&self) -> Result<()> {
-        let area = [0., 0., self.width, self.height];
-        let mut b = null_mut();
-        // SAFETY: brush creation copies the bounds.
+    pub fn polygon(&self, coords: &[[f32; 2]], color: u32) -> Result<()> {
+        let vertices: Vec<_> = coords.iter().map(|&[x, y]| PointF { X: x, Y: y }).collect();
+        let brush = solid(color)?;
+        // SAFETY: the vertex array and solid brush both outlive the synchronous fill.
         ok(unsafe {
-            GdipCreateLineBrushFromRect(
-                &rect(area),
-                0xff182438,
-                0xff385e9d,
-                LinearGradientModeForwardDiagonal,
-                WrapModeTile,
-                &mut b,
+            GdipFillPolygon(
+                self.g.0,
+                brush.0,
+                vertices.as_ptr(),
+                vertices.len() as i32,
+                FillModeWinding,
             )
-        })?;
-        self.shape(area, 14., Brush(b.cast()))
+        })
     }
     fn shape(&self, [x, y, w, h]: [f32; 4], radius: f32, brush: Brush) -> Result<()> {
         let mut p = null_mut();
@@ -319,24 +273,6 @@ impl Canvas<'_> {
                 &rect(area),
                 format.0,
                 brush.0,
-            ))
-        }
-    }
-    pub fn controller(&self) -> Result<()> {
-        let w = 222f32.min((self.height - 16.) * 1.5);
-        // SAFETY: the renderer retains both image and stream for this paint.
-        unsafe {
-            ok(GdipSetInterpolationMode(
-                self.g.0,
-                InterpolationModeHighQualityBicubic,
-            ))?;
-            ok(GdipDrawImageRect(
-                self.g.0,
-                self.renderer.art.0,
-                self.width - w - 12.,
-                (self.height - w / 1.5) / 2.,
-                w,
-                w / 1.5,
             ))
         }
     }

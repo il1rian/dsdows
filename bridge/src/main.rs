@@ -190,12 +190,7 @@ fn settings() -> Result<PathBuf> {
 
 fn load() -> Result<u32> {
     match fs::read_to_string(settings()?) {
-        Ok(s) => s
-            .trim()
-            .parse()
-            .ok()
-            .filter(|m| MINUTES.contains(m))
-            .ok_or_else(|| Error::other("invalid inactivity setting")),
+        Ok(s) => parse_minutes(s.trim()).ok_or_else(|| Error::other("invalid inactivity setting")),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(5),
         Err(e) => Err(e),
     }
@@ -259,7 +254,7 @@ fn run() -> Result<()> {
                     retries = pad::Recovery::default();
                     retry = None;
                 }
-                MENU => {
+                MENU | MORE => {
                     let label = if enabled {
                         session
                             .as_ref()
@@ -271,7 +266,7 @@ fn run() -> Result<()> {
                     let bt = session
                         .as_ref()
                         .is_some_and(|s| s.sony.link == Link::Bluetooth);
-                    if let Err(e) = tray.show(&label, enabled, bt, minutes) {
+                    if let Err(e) = tray.show(&label, enabled, bt, minutes, action == MORE) {
                         warn(e)
                     }
                 }
@@ -281,13 +276,19 @@ fn run() -> Result<()> {
                         warn(e)
                     }
                 }
-                id if id >= TIME && MINUTES.contains(&((id - TIME) as u32)) => {
-                    minutes = (id - TIME) as u32;
-                    if let Some(s) = &mut session {
-                        s.idle = Idle::default()
+                EDIT | MINUS | PLUS | HIDE => {
+                    let next = tray.read_timeout(minutes, action);
+                    if next != minutes {
+                        minutes = next;
+                        if let Some(s) = &mut session {
+                            s.idle = Idle::default()
+                        }
+                        if let Err(e) = settings().and_then(|p| fs::write(p, minutes.to_string())) {
+                            warn(e)
+                        }
                     }
-                    if let Err(e) = settings().and_then(|p| fs::write(p, minutes.to_string())) {
-                        warn(e)
+                    if action == HIDE {
+                        tray.hide()
                     }
                 }
                 _ => (),
