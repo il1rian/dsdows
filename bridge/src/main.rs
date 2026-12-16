@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 mod bus;
 mod hid;
+mod icon;
 mod io;
 mod login;
 mod radio;
@@ -85,6 +86,21 @@ impl Session {
     }
 
     fn status(&self) -> String {
+        let mode = if self.xbox.is_some() {
+            "Xbox 360 connected"
+        } else if self.dump > 0 {
+            "Capturing input"
+        } else {
+            "ViGEm unavailable"
+        };
+        let link = match self.sony.link {
+            Link::Usb => "USB",
+            Link::Bluetooth => "Bluetooth",
+        };
+        format!("{link} / {mode}")
+    }
+
+    fn menu_status(&self) -> String {
         let state = match self.battery {
             Some(Battery::Charging(n)) => format!("~{n}% charging"),
             Some(Battery::Discharging(n)) => format!("~{n}% discharging"),
@@ -92,14 +108,7 @@ impl Session {
             Some(Battery::Unknown(b)) => format!("battery unknown ({b:02x})"),
             None => "waiting for data".into(),
         };
-        let mode = if self.xbox.is_some() {
-            "XInput"
-        } else if self.dump > 0 {
-            "Capture"
-        } else {
-            "ViGEm unavailable"
-        };
-        format!("{mode} / {:?} / {state}", self.sony.link)
+        format!("{} / {state}", self.status())
     }
 
     fn turn(&mut self, minutes: u32, ms: u32) -> Result<bool> {
@@ -195,7 +204,9 @@ fn run() -> Result<()> {
     let smoke = std::env::args_os().any(|s| s == "--smoke");
     let deadline =
         (smoke || dump).then(|| Instant::now() + Duration::from_secs(if smoke { 30 } else { 60 }));
-    let mut tray = Tray::new()?;
+    let hidden = std::env::args_os().any(|s| s == "--tray") || dump;
+    let mut tray = Tray::new(hidden)?;
+    let mut dirty = true;
     let mut minutes = load().unwrap_or_else(|e| {
         warn(e);
         5
@@ -218,6 +229,7 @@ fn run() -> Result<()> {
         }
         let mut off = false;
         while let Some(action) = tray.action()? {
+            dirty = true;
             match action {
                 EXIT => return Ok(()),
                 SUSPEND => {
@@ -249,7 +261,7 @@ fn run() -> Result<()> {
                     let label = if enabled {
                         session
                             .as_ref()
-                            .map(Session::status)
+                            .map(Session::menu_status)
                             .unwrap_or_else(|| status.clone())
                     } else {
                         "Stopped".into()
@@ -281,6 +293,7 @@ fn run() -> Result<()> {
         }
         if scan && enabled && !suspended && session.is_none() {
             scan = false;
+            dirty = true;
             status = "Waiting for DualSense".into();
             match Session::connect(dump) {
                 Ok(Some(s)) => {
@@ -295,6 +308,26 @@ fn run() -> Result<()> {
                 }
             }
         }
+        if dirty {
+            let label = if !enabled {
+                "Bridge stopped".into()
+            } else if suspended {
+                "Suspended".into()
+            } else {
+                session
+                    .as_ref()
+                    .map(Session::status)
+                    .unwrap_or_else(|| status.clone())
+            };
+            let battery = session.as_ref().and_then(|s| s.battery);
+            let wireless = session
+                .as_ref()
+                .is_some_and(|s| s.sony.link == Link::Bluetooth);
+            if let Err(e) = tray.update(&label, battery, enabled, wireless, minutes) {
+                warn(e)
+            }
+            dirty = false;
+        }
         let ms = deadline
             .into_iter()
             .chain(retry)
@@ -307,14 +340,17 @@ fn run() -> Result<()> {
             continue;
         };
         if !off {
+            let previous = s.battery;
             match s.turn(minutes, ms) {
                 Ok(due) => {
+                    dirty = previous != s.battery;
                     off = due;
                     if s.origin.elapsed() >= Duration::from_secs(5) && s.battery.is_some() {
                         retries = pad::Recovery::default()
                     }
                 }
                 Err(e) => {
+                    dirty = true;
                     warn(format!("session ended: {e}"));
                     session = None;
                     scan = false;
@@ -328,6 +364,7 @@ fn run() -> Result<()> {
             break;
         }
         if off {
+            dirty = true;
             match radio::disconnect(&s.sony) {
                 Ok(()) => {
                     session = None;

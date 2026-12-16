@@ -39,7 +39,9 @@ pub fn toggle() -> Result<()> {
         let exe = std::env::current_exe()?;
         let command: Vec<u16> = std::iter::once(34)
             .chain(exe.as_os_str().encode_wide())
-            .chain([34, 0])
+            .chain([34])
+            .chain(" --tray".encode_utf16())
+            .chain([0])
             .collect();
         if command.len() > 261 {
             return Err(Error::other("login command exceeds 260 characters"));

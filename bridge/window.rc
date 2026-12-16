@@ -1,0 +1,22 @@
+#include <windows.h>
+
+1 RT_MANIFEST "app.manifest"
+
+101 DIALOGEX 0, 0, 250, 156
+STYLE DS_CENTER | DS_SETFONT | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+CAPTION "dsdows"
+FONT 10, "Segoe UI", 400, 0, 1
+BEGIN
+    LTEXT "DualSense", 20, 12, 9, 160, 19
+    RTEXT "--", 21, 176, 9, 62, 19
+    LTEXT "Waiting for controller", 22, 12, 30, 161, 20, SS_NOPREFIX
+    RTEXT "Battery", 23, 175, 30, 63, 12
+    CONTROL "", -1, "Static", SS_ETCHEDHORZ, 12, 53, 226, 1
+    LTEXT "Bluetooth auto-off", -1, 12, 66, 116, 12
+    COMBOBOX 24, 133, 63, 105, 92, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL
+    CHECKBOX "Run at login", 8, 12, 90, 112, 13, WS_TABSTOP
+    CONTROL "", -1, "Static", SS_ETCHEDHORZ, 12, 113, 226, 1
+    PUSHBUTTON "Stop bridge", 5, 12, 124, 76, 21
+    PUSHBUTTON "Power off", 6, 94, 124, 76, 21
+    PUSHBUTTON "Exit", 4, 183, 124, 55, 21
+END

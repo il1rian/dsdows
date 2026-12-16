@@ -1,7 +1,10 @@
 # Run from the checkout in PowerShell with no other dsdows instance.
+param([switch]$Tray)
 $ErrorActionPreference = "Stop"
+$arguments = "-d Ubuntu -- ./dsdows.exe --smoke"
+if ($Tray) { $arguments += " --tray" }
 if (Get-Process dsdows -ErrorAction SilentlyContinue) { throw "Exit dsdows first" }
-$launcher = Start-Process wsl.exe -WindowStyle Hidden -PassThru -ArgumentList "-d Ubuntu -- ./dsdows.exe --smoke"
+$launcher = Start-Process wsl.exe -WindowStyle Hidden -PassThru -ArgumentList $arguments
 try {
     for ($i = 0; $i -lt 60; $i++) {
         Start-Sleep -Milliseconds 250

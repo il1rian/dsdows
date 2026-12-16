@@ -1,10 +1,12 @@
 # dsdows
 
-Windows x64 tray bridge for one DualSense. Hardware validation is pending.
+Native Windows x64 utility for one DualSense.
 
 1. Install [ViGEmBus 1.22.0](https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0) as administrator. The driver is retired. No ViGEmClient DLL is needed.
-2. Launch `dsdows.exe` once as your normal user. Look for the standard application icon with the **dsdows - DualSense bridge** tooltip, possibly under hidden icons.
-3. Connect by USB or pair in Windows Bluetooth settings. Click the tray icon for status, Stop/Start, Bluetooth power-off, inactivity, login startup and Exit. Stop stays stopped until Start or relaunch. After a driver install or repeated errors use Stop then Start.
+2. Launch `dsdows.exe` as your normal user. Connect by USB or pair in Windows Bluetooth settings. The window shows the link, virtual controller status, battery estimate and charging state.
+3. Close the window or press Escape to keep playing in the background. Left-click the tray battery to reopen it. Right-click for shortcuts. **Stop bridge** removes the virtual pad until Start or relaunch. **Exit** quits the program.
+
+The original battery icon shows the estimated percentage as digits. The charge segments are blue on battery, amber when low, green while charging or full. A dash means no reading. Hover for details. Use `--tray` to start hidden. New Run at login entries use this option.
 
 The physical pad stays visible. Disable other controller translation while testing. Cross/Circle/Square/Triangle map to A/B/X/Y. Create/Options map to Back/Start, PS to Guide. Sticks, clicks, hat, shoulders and analog triggers map directly.
 
@@ -22,6 +24,7 @@ target=x86_64-pc-windows-gnullvm
 rustup target add "$target"
 cargo fmt --all --check
 cargo test -p pad
+cargo test -p dsdows --target "$target"
 cargo clippy -p pad -- -D warnings -D clippy::pedantic
 cargo clippy --workspace --all-targets --target "$target" -- -D warnings
 cargo build --locked --release -p dsdows --target "$target" --bins --examples
@@ -30,7 +33,7 @@ cp "$CARGO_TARGET_DIR/$target/release/examples/xinput.exe" .
 ./dsdows.exe --smoke
 ```
 
-The timed run exits after 30 seconds. In PowerShell run `.\measure.ps1 | Format-Table` from the checkout with dsdows closed to measure it. Repeat once disconnected and once connected and idle.
+The timed run exits after 30 seconds. In PowerShell run `.\measure.ps1 | Format-Table` from the checkout with dsdows closed to measure it. Use `.\measure.ps1 -Tray | Format-Table` for a hidden launch. Repeat once disconnected and once connected and idle.
 
 ## Check on hardware
 
