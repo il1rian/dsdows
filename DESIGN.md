@@ -2,7 +2,7 @@
 
 **Boundary.** The safe Rust pad crate parses complete USB 01 and Bluetooth 31 frames, checks Bluetooth CRCs, builds XUSB payloads and controller output, and tracks inactivity and retry limits. The Windows binary uses Microsoft windows-sys for generated ABI declarations. Its only transitive crate is Microsoft's windows-link. There is no client library, service or installer in the project.
 
-**Execution.** One thread owns a modeless Windows dialog, a tray menu and overlapped requests. The existing LLVM-MinGW resource compiler embeds the dialog and common-controls manifest. A 16-pixel battery uses hand-drawn digit masks, a raised terminal and four charge segments. The shell and the window share the icon. UI updates follow state changes and commands, with no timer for battery display. [MsgWaitForMultipleObjectsEx](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-msgwaitformultipleobjectsex) waits for messages, input or feedback. With no controller and no recovery pending the wait is indefinite. A controller still generates reports at rest. The normal per-report path uses fixed storage, no application locks, and skips identical Xbox submissions. Commands and HID writes wait for completion on this thread, so a slow driver can briefly delay input and UI.
+**Execution.** One thread owns a modeless Windows dialog, a tray menu and overlapped requests. The existing LLVM-MinGW resource compiler embeds the dialog and common-controls manifest. A 16-pixel horizontal battery uses three segments and a side terminal. The dialog requests [Mica](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwm_systembackdrop_type) and a dark title bar. GDI+ paints the native controls into premultiplied buffers so rounded corners reveal the backdrop. Unsupported configurations use a solid dark fill. The shell and the window share the icon. UI updates follow state changes and commands, with no timer for battery display. [MsgWaitForMultipleObjectsEx](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-msgwaitformultipleobjectsex) waits for messages, input or feedback. With no controller and no recovery pending the wait is indefinite. A controller still generates reports at rest. The normal per-report path uses fixed storage, no application locks, and skips identical Xbox submissions. Commands and HID writes wait for completion on this thread, so a slow driver can briefly delay input and UI.
 
 **Ownership.** Requests retain handles and stable storage through cancellation and completion. A successful plug installs a drop guard before waiting for readiness. Shutdown drains notifications, requests unplug and attempts to clear physical output. A removed device can reject the last write. Forced process termination or an unresponsive kernel driver cannot guarantee cleanup. Serial 1 is reserved by convention for this single bridge. If occupied, attach can fail. No existing pad is forcibly removed.
 
@@ -12,11 +12,17 @@ For HID see the [report catalog](https://controllers.fandom.com/wiki/Sony_DualSe
 
 **Policy.** Mapping preserves small movements. Only the inactivity detector ignores stick deviations up to 20 counts and triggers through 16. Held controls, nonzero rumble, charging, full or unknown battery status inhibit auto-off. The interval restarts after invalid input, wake or reconnect. Auto-off requires continued valid reports. A game leaving rumble on can prevent it indefinitely. Battery percentages are midpoints of ten-point bins capped at 100. The legacy vibration gain of 75% and one-based player-light masks are initial choices awaiting physical tests. Edge shares the normal path by product ID, with no extra controls.
 
-**Measured here.** The native GUI release was 327,168 bytes. With a DualSense connected over Bluetooth, two 30-second WSL interop smoke runs sampled Windows process counters five times each after warm-up.
+**Artwork.** The built-in imagegen tool generated [controller.png](bridge/controller.png) for this app. The PNG is embedded at compile time. Windows GDI+ decodes it from a memory stream and renders it at the system DPI. The tray graphic is drawn independently in Rust.
+
+The generation prompt was
+
+> A single pearl white and graphite DualSense wireless controller, beautiful photoreal product render for a dark desktop utility, isolated on transparent background. Slightly angled in three-quarter front view, rotated clockwise 10 degrees, gently floating, face and both analog sticks clearly visible. Cool blue rim lighting, narrow electric-blue light strips by touchpad. Landscape tightly framed around the entire controller, no clipped edges. No type, no branding, no logos, no hands, no floor, no other objects.
+
+**Measured here.** The native GUI release was 2,499,072 bytes. With a DualSense connected over Bluetooth, two 30-second WSL interop smoke runs sampled Windows process counters five times each after warm-up.
 
 | Mode | Peak sampled working set | Private bytes | CPU time / elapsed | One logical CPU |
 | --- | ---: | ---: | ---: | ---: |
-| Window open | 21,229,568 | 3,170,304 | 0.75 s / 20.09 s | 3.73% |
-| Started hidden | 20,275,200 | 2,842,624 | 0.22 s / 20.08 s | 1.09% |
+| Window open | 29,736,960 | 12,951,552 | 0.92 s / 20.06 s | 4.59% |
+| Started hidden | 28,463,104 | 12,210,176 | 0.22 s / 20.08 s | 1.09% |
 
-These short measurements include incoming controller traffic. CPU varies, and the visible test overlapped a test build. They do not isolate rendering overhead. The GUI displayed 35% on battery, reported a successful ViGEm attach, and recovered that reading after Stop and Start. USB, gameplay, motor strength, player lights, power-off and run-at-login still need physical or interactive verification.
+The visible window reported an active virtual controller and a live Bluetooth reading of 25%. The preview also showed two bars at 35% and reattached after toggling the bridge. CPU measurements include driver traffic and cannot isolate rendering cost. USB, gameplay, motor strength, player lights, power-off and run-at-login still need physical or interactive verification.

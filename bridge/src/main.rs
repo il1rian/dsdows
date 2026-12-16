@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 mod bus;
+mod design;
 mod hid;
 mod icon;
 mod io;
@@ -85,18 +86,19 @@ impl Session {
         }))
     }
 
-    fn status(&self) -> String {
-        let mode = if self.xbox.is_some() {
-            "Xbox 360 connected"
+    fn mode(&self) -> &'static str {
+        if self.xbox.is_some() {
+            "Virtual controller active"
         } else if self.dump > 0 {
             "Capturing input"
         } else {
             "ViGEm unavailable"
-        };
-        let link = match self.sony.link {
-            Link::Usb => "USB",
-            Link::Bluetooth => "Bluetooth",
-        };
+        }
+    }
+
+    fn status(&self) -> String {
+        let mode = self.mode();
+        let link = design::transport(self.sony.link);
         format!("{link} / {mode}")
     }
 
@@ -309,21 +311,19 @@ fn run() -> Result<()> {
             }
         }
         if dirty {
-            let label = if !enabled {
-                "Bridge stopped".into()
+            let detail = if !enabled {
+                "Bridge stopped"
             } else if suspended {
-                "Suspended".into()
+                "Suspended"
             } else {
-                session
-                    .as_ref()
-                    .map(Session::status)
-                    .unwrap_or_else(|| status.clone())
+                match &session {
+                    Some(s) => s.mode(),
+                    None => status.as_str(),
+                }
             };
             let battery = session.as_ref().and_then(|s| s.battery);
-            let wireless = session
-                .as_ref()
-                .is_some_and(|s| s.sony.link == Link::Bluetooth);
-            if let Err(e) = tray.update(&label, battery, enabled, wireless, minutes) {
+            let link = session.as_ref().map(|s| s.sony.link);
+            if let Err(e) = tray.update(detail, battery, enabled, link, minutes) {
                 warn(e)
             }
             dirty = false;

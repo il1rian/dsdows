@@ -1,4 +1,5 @@
 use crate::{
+    design::{self, Theme, View},
     hid,
     icon::{Icon, level},
     io::check,
@@ -12,8 +13,8 @@ use std::{
 use windows_sys::{
     Win32::{
         Foundation::*,
-        Graphics::Gdi::*,
         System::LibraryLoader::GetModuleHandleW,
+        UI::Controls::DRAWITEMSTRUCT,
         UI::Input::KeyboardAndMouse::EnableWindow,
         UI::{Shell::*, WindowsAndMessaging::*},
     },
@@ -21,7 +22,7 @@ use windows_sys::{
 };
 
 const OPEN: usize = 9;
-const DELAY: usize = 24;
+
 const ICON: u32 = WM_APP + 1;
 const ACTION: u32 = WM_APP + 2;
 pub const SCAN: usize = 1;
@@ -56,15 +57,13 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: usize, l: isize) ->
                 ShowWindow(hwnd, SW_HIDE);
                 return 1;
             }
-            WM_COMMAND if w & 0xffff == DELAY => {
-                if w >> 16 != CBN_SELCHANGE as usize {
-                    return 0;
+            WM_CTLCOLORDLG => return design::background(w as _),
+            WM_DRAWITEM if l != 0 => {
+                // SAFETY: WM_DRAWITEM supplies a borrowed DRAWITEMSTRUCT for this call.
+                if let Err(e) = design::draw(&*(l as *const DRAWITEMSTRUCT)) {
+                    warn(e)
                 }
-                let index = SendDlgItemMessageW(hwnd, DELAY as i32, CB_GETCURSEL, 0, 0);
-                let Some(&m) = MINUTES.get(index as usize) else {
-                    return 0;
-                };
-                TIME + m as usize
+                return 1;
             }
             WM_COMMAND if w >> 16 == 0 && w != 1 => w & 0xffff,
             ICON if l as u32 == WM_LBUTTONUP => OPEN,
@@ -88,68 +87,8 @@ impl Drop for Window {
     }
 }
 
-struct Font(HFONT);
-impl Drop for Font {
-    fn drop(&mut self) {
-        // SAFETY: the window and its child controls have already been destroyed.
-        if let Err(e) = unsafe { check(DeleteObject(self.0)) } {
-            warn(e)
-        }
-    }
-}
-
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
-}
-
-impl Window {
-    fn setup(&self) -> Result<Font> {
-        let h = self.0;
-        // SAFETY: the dialog template supplies all of these controls. The
-        // combo copies strings and the header font outlives both statics.
-        unsafe {
-            let base = SendDlgItemMessageW(h, 20, WM_GETFONT, 0, 0);
-            let mut style = LOGFONTW::default();
-            if GetObjectW(
-                base as HGDIOBJ,
-                size_of::<LOGFONTW>() as i32,
-                (&raw mut style).cast(),
-            ) == 0
-            {
-                return Err(Error::last_os_error());
-            }
-            style.lfHeight = style.lfHeight * 8 / 5;
-            style.lfWeight = 600;
-            let font = CreateFontIndirectW(&style);
-            if font.is_null() {
-                return Err(Error::last_os_error());
-            }
-            for m in MINUTES {
-                let label = if m == 0 {
-                    "Disabled".to_owned()
-                } else {
-                    format!("{m} min")
-                };
-                if SendDlgItemMessageW(
-                    h,
-                    DELAY as i32,
-                    CB_ADDSTRING,
-                    0,
-                    wide(&label).as_ptr() as isize,
-                ) < 0
-                {
-                    if let Err(e) = check(DeleteObject(font)) {
-                        warn(e)
-                    }
-                    return Err(Error::other("auto-off list failed"));
-                }
-            }
-            for id in [20, 21] {
-                SendDlgItemMessageW(h, id, WM_SETFONT, font as usize, 1);
-            }
-            Ok(Font(font))
-        }
-    }
 }
 
 struct Menu(HMENU);
@@ -164,7 +103,7 @@ impl Drop for Menu {
 
 pub struct Tray {
     window: Window,
-    _header: Font,
+    theme: Theme,
     image: Icon,
     subscription: HDEVNOTIFY,
     icon: NOTIFYICONDATAW,
@@ -189,7 +128,7 @@ impl Tray {
                 return Err(Error::last_os_error());
             }
             let window = Window(hwnd);
-            let header = window.setup()?;
+            let theme = Theme::start(hwnd)?;
             let restart = RegisterWindowMessageW(w!("TaskbarCreated"));
             if restart == 0 {
                 return Err(Error::last_os_error());
@@ -220,7 +159,7 @@ impl Tray {
             }
             let tray = Self {
                 window,
-                _header: header,
+                theme,
                 image,
                 subscription,
                 icon,
@@ -240,7 +179,7 @@ impl Tray {
         status: &str,
         battery: Option<Battery>,
         enabled: bool,
-        wireless: bool,
+        link: Option<pad::Link>,
         timeout: u32,
     ) -> Result<()> {
         let h = self.window.0;
@@ -252,7 +191,14 @@ impl Tray {
             Some(Battery::Full) => "Full",
             _ => "Battery",
         };
-        let tip = format!("dsdows - {status} - {percent} {state}");
+        let wireless = link == Some(pad::Link::Bluetooth);
+        let tip = match link {
+            Some(link) => format!(
+                "dsdows - {} / {status} - {percent} {state}",
+                design::transport(link)
+            ),
+            None => format!("dsdows - {status}"),
+        };
         let mut icon = self.icon;
         icon.hIcon = image.0;
         icon.szTip.fill(0);
@@ -267,35 +213,31 @@ impl Tray {
             SendMessageW(h, WM_SETICON, ICON_SMALL as usize, image.0 as isize);
             self.icon = icon;
             self.image = image;
-            for (id, text) in [
-                (21, percent.as_str()),
-                (22, status),
-                (23, state),
-                (
-                    TOGGLE as i32,
-                    if enabled {
-                        "Stop bridge"
-                    } else {
-                        "Start bridge"
-                    },
-                ),
-            ] {
-                check(SetDlgItemTextW(h, id, wide(text).as_ptr()))?;
-            }
+            check(SetDlgItemTextW(h, 20, wide(&tip).as_ptr()))?;
+            check(SetDlgItemTextW(
+                h,
+                TOGGLE as i32,
+                wide(if enabled {
+                    "Stop Xbox 360 bridge"
+                } else {
+                    "Start Xbox 360 bridge"
+                })
+                .as_ptr(),
+            ))?;
             EnableWindow(GetDlgItem(h, OFF as i32), i32::from(wireless));
             EnableWindow(GetDlgItem(h, LOGIN as i32), i32::from(login.is_some()));
-            SendDlgItemMessageW(
-                h,
-                LOGIN as i32,
-                BM_SETCHECK,
-                usize::from(login == Some(true)),
-                0,
-            );
-            if let Some(i) = MINUTES.iter().position(|&m| m == timeout) {
-                SendDlgItemMessageW(h, DELAY as i32, CB_SETCURSEL, i, 0);
-            }
         }
-        Ok(())
+        self.theme.refresh(
+            h,
+            View {
+                status: status.into(),
+                link,
+                battery,
+                enabled,
+                minutes: timeout,
+                login: login == Some(true),
+            },
+        )
     }
 
     pub fn show(

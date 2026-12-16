@@ -4,9 +4,9 @@ Native Windows x64 utility for one DualSense.
 
 1. Install [ViGEmBus 1.22.0](https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0) as administrator. The driver is retired. No ViGEmClient DLL is needed.
 2. Launch `dsdows.exe` as your normal user. Connect by USB or pair in Windows Bluetooth settings. The window shows the link, virtual controller status, battery estimate and charging state.
-3. Close the window or press Escape to keep playing in the background. Left-click the tray battery to reopen it. Right-click for shortcuts. **Stop bridge** removes the virtual pad until Start or relaunch. **Exit** quits the program.
+3. Close the window or press Escape to keep playing in the background. Left-click the tray battery to reopen it. Right-click for shortcuts. Turning off **Xbox 360 bridge** removes the virtual pad until Start or relaunch. **Exit** quits the program.
 
-The original battery icon shows the estimated percentage as digits. The charge segments are blue on battery, amber when low, green while charging or full. A dash means no reading. Hover for details. Use `--tray` to start hidden. New Run at login entries use this option.
+The landscape tray battery shows one bar for 1–33%, two for 34–66% and three for 67–100%. A gray empty outline means no reading. Bars are white, amber at 15% or below and green while charging. Hover for the numerical estimate. The dark window requests Windows 11 Mica and falls back to solid charcoal. Use `--tray` to start hidden. New Run at login entries use this option.
 
 The physical pad stays visible. Disable other controller translation while testing. Cross/Circle/Square/Triangle map to A/B/X/Y. Create/Options map to Back/Start, PS to Guide. Sticks, clicks, hat, shoulders and analog triggers map directly.
 
