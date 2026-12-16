@@ -192,5 +192,21 @@ impl Idle {
     }
 }
 
+/// Counts short-lived sessions. Reset after stable input or removal.
+#[derive(Default)]
+pub struct Recovery(u8);
+
+impl Recovery {
+    pub fn failed(&mut self) -> Option<Duration> {
+        self.0 = self.0.saturating_add(1);
+        (!self.exhausted()).then(|| Duration::from_millis(500 * u64::from(self.0)))
+    }
+
+    #[must_use]
+    pub fn exhausted(&self) -> bool {
+        self.0 > 3
+    }
+}
+
 #[cfg(test)]
 mod tests;

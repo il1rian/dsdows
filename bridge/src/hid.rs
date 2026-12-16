@@ -69,21 +69,21 @@ impl Sony {
     pub fn pairing(&self) -> Result<[u8; 20]> {
         feature(&self.device, self.feature_len, 9)
     }
-    pub fn find() -> Result<Option<Self>> {
-        let mut error = None;
-        for path in paths(class())? {
-            let id = String::from_utf16_lossy(&path).to_ascii_lowercase();
-            if !(id.contains("vid_054c")
-                || id.contains("vid&0002054c")
-                || id.contains("vid&0001054c"))
-                || !(id.contains("pid_0ce6")
+    pub fn candidates() -> Result<impl Iterator<Item = Vec<u16>>> {
+        Ok(paths(class())?.into_iter().filter(|path| {
+            let id = String::from_utf16_lossy(path).to_ascii_lowercase();
+            (id.contains("vid_054c") || id.contains("vid&0002054c") || id.contains("vid&0001054c"))
+                && (id.contains("pid_0ce6")
                     || id.contains("pid_0df2")
                     || id.contains("pid&0ce6")
                     || id.contains("pid&0df2"))
-            {
-                continue;
-            }
-            match Self::connect(&path) {
+        }))
+    }
+
+    pub fn find(dump: bool) -> Result<Option<Self>> {
+        let mut error = None;
+        for path in Self::candidates()? {
+            match Self::connect(&path, dump) {
                 Ok(Some(pad)) => return Ok(Some(pad)),
                 Ok(None) => (),
                 Err(e) => {
@@ -95,7 +95,7 @@ impl Sony {
         error.map_or(Ok(None), Err)
     }
 
-    fn connect(path: &[u16]) -> Result<Option<Self>> {
+    fn connect(path: &[u16], dump: bool) -> Result<Option<Self>> {
         let device = open(path)?;
         let h = device.as_raw_handle();
         let mut attrs = HIDD_ATTRIBUTES {
@@ -136,7 +136,14 @@ impl Sony {
         };
         if link == Link::Bluetooth {
             // Reading calibration selects full Bluetooth reports.
-            feature::<41>(&device, caps.FeatureReportByteLength, 5)?;
+            if let Err(e) = feature::<41>(&device, caps.FeatureReportByteLength, 5) {
+                if !dump {
+                    return Err(e);
+                }
+                warn(format!(
+                    "calibration failed, capturing unmodified input: {e}"
+                ));
+            }
         }
         let mut read = Request::new(&device)?;
         let write = Request::new(&device)?;

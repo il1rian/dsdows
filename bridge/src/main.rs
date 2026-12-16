@@ -43,7 +43,7 @@ struct Session {
 
 impl Session {
     fn connect(dump: bool) -> Result<Option<Self>> {
-        let Some(sony) = hid::Sony::find()? else {
+        let Some(sony) = hid::Sony::find(dump)? else {
             return Ok(None);
         };
         let xbox = if dump {
@@ -204,7 +204,7 @@ fn run() -> Result<()> {
     let mut suspended = false;
     let mut session: Option<Session> = None;
     let mut scan = true;
-    let mut retries = 0;
+    let mut retries = pad::Recovery::default();
     let mut retry = None;
     let mut status = "Waiting for DualSense".to_owned();
     loop {
@@ -229,16 +229,20 @@ fn run() -> Result<()> {
                     suspended = false;
                     session = None;
                     scan = true;
-                    retries = 0;
+                    retries = pad::Recovery::default();
                 }
                 SCAN if session.is_none() && retry.is_none() => {
-                    scan = true;
+                    // Virtual HID arrivals must not restart a failed attach loop.
+                    if retries.exhausted() && hid::Sony::candidates()?.next().is_none() {
+                        retries = pad::Recovery::default();
+                    }
+                    scan = !retries.exhausted();
                 }
                 TOGGLE => {
                     enabled = !enabled;
                     session = None;
                     scan = enabled;
-                    retries = 0;
+                    retries = pad::Recovery::default();
                     retry = None;
                 }
                 MENU => {
@@ -283,14 +287,11 @@ fn run() -> Result<()> {
                     session = Some(s);
                     retry = None;
                 }
-                Ok(None) => retries = 0,
+                Ok(None) => retries = pad::Recovery::default(),
                 Err(e) => {
                     status = format!("Connection error: {e}");
                     warn(&status);
-                    if retries < 3 {
-                        retries += 1;
-                        retry = Some(Instant::now() + Duration::from_secs(1))
-                    }
+                    retry = retries.failed().map(|delay| Instant::now() + delay);
                 }
             }
         }
@@ -310,17 +311,14 @@ fn run() -> Result<()> {
                 Ok(due) => {
                     off = due;
                     if s.origin.elapsed() >= Duration::from_secs(5) && s.battery.is_some() {
-                        retries = 0
+                        retries = pad::Recovery::default()
                     }
                 }
                 Err(e) => {
                     warn(format!("session ended: {e}"));
                     session = None;
                     scan = false;
-                    if retries < 3 {
-                        retries += 1;
-                        retry = Some(Instant::now() + Duration::from_millis(750))
-                    }
+                    retry = retries.failed().map(|delay| Instant::now() + delay);
                     status = format!("Disconnected: {e}");
                     continue;
                 }

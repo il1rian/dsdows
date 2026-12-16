@@ -143,6 +143,19 @@ fn inactivity_requires_a_continuous_interval() {
 }
 
 #[test]
+fn reconnect_budget() {
+    let mut retry = Recovery::default();
+    for n in 1..=3 {
+        assert_eq!(retry.failed(), Some(Duration::from_millis(n * 500)))
+    }
+    for _ in 0..300 {
+        assert_eq!(retry.failed(), None)
+    }
+    assert!(retry.exhausted());
+    assert!(!Recovery::default().exhausted());
+}
+
+#[test]
 fn timeout() {
     let mut d = neutral();
     d[2] = 108;
