@@ -7,11 +7,13 @@ STYLE DS_CENTER | DS_SETFONT | WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPC
 EXSTYLE WS_EX_LAYERED | WS_EX_APPWINDOW
 FONT 10, "Segoe UI", 400, 0, 1
 BEGIN
-    CONTROL "dsdows", 21, "Static", SS_OWNERDRAW, 0, 0, 207, 20
-    CONTROL "More actions", 3, "Button", BS_OWNERDRAW | WS_TABSTOP, 207, 0, 23, 20
-    CONTROL "Minimize", 10, "Button", BS_OWNERDRAW | WS_TABSTOP, 230, 0, 23, 20
-    CONTROL "Hide to tray", 11, "Button", BS_OWNERDRAW | WS_TABSTOP, 253, 0, 23, 20
-    CONTROL "Controller status", 20, "Static", SS_OWNERDRAW, 12, 20, 252, 30
+    CONTROL "dsdows", 21, "Static", SS_OWNERDRAW, 0, 0, 248, 20
+    CONTROL "Hide to tray", 11, "Button", BS_OWNERDRAW | WS_TABSTOP, 248, 0, 23, 20
+    CONTROL "Controller status", 20, "Static", SS_OWNERDRAW, 12, 20, 150, 29
+    CONTROL "Disconnect Bluetooth controller", 6, "Button", BS_OWNERDRAW | WS_TABSTOP | NOT WS_VISIBLE, 162, 25, 22, 19
+    CONTROL "Transport", 22, "Static", SS_OWNERDRAW, 184, 20, 58, 29
+    CONTROL "Exit dsdows", 4, "Button", BS_OWNERDRAW | WS_TABSTOP, 242, 25, 22, 19
+    CONTROL "", 23, "Static", SS_OWNERDRAW, 12, 49, 252, 1
     CONTROL "Xbox 360 bridge", 5, "Button", BS_OWNERDRAW | WS_TABSTOP, 12, 50, 252, 22
     CONTROL "Run at login", 8, "Button", BS_OWNERDRAW | WS_TABSTOP, 12, 72, 252, 21
     CONTROL "Auto-off in minutes", 25, "Static", SS_OWNERDRAW, 12, 93, 175, 23

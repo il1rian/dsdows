@@ -254,7 +254,7 @@ fn run() -> Result<()> {
                     retries = pad::Recovery::default();
                     retry = None;
                 }
-                MENU | MORE => {
+                MENU => {
                     let label = if enabled {
                         session
                             .as_ref()
@@ -266,11 +266,15 @@ fn run() -> Result<()> {
                     let bt = session
                         .as_ref()
                         .is_some_and(|s| s.sony.link == Link::Bluetooth);
-                    if let Err(e) = tray.show(&label, enabled, bt, minutes, action == MORE) {
+                    if let Err(e) = tray.show(&label, enabled, bt, minutes) {
                         warn(e)
                     }
                 }
-                OFF => off = true,
+                OFF => {
+                    off = session
+                        .as_ref()
+                        .is_some_and(|s| s.sony.link == Link::Bluetooth)
+                }
                 LOGIN => {
                     if let Err(e) = login::toggle() {
                         warn(e)

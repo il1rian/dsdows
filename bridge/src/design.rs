@@ -1,7 +1,7 @@
 mod paint;
 use crate::{
     io::check,
-    tray::{HIDE, LOGIN, MENU, MINIMIZE, MINUS, OFF, PLUS, TOGGLE},
+    tray::{EXIT, HIDE, LOGIN, MINUS, OFF, PLUS, TOGGLE},
 };
 use pad::Battery;
 use paint::{Canvas, Renderer};
@@ -86,36 +86,13 @@ pub fn draw(item: &DRAWITEMSTRUCT) -> Result<()> {
         let Some((renderer, state)) = ui else {
             return Ok(());
         };
-        if item.CtlType == ODT_MENU {
-            return renderer.render(item, 216., |c| {
-                let area = [0., 0., c.width, c.height];
-                let ink = if item.itemState & (ODS_DISABLED | ODS_GRAYED) != 0 {
-                    MUTED
-                } else {
-                    WHITE
-                };
-                if item.itemState & ODS_SELECTED != 0 {
-                    c.rounded(area, 0., FIELD)?
-                }
-                let label = if item.itemID as usize == OFF {
-                    "Power off controller"
-                } else {
-                    "Exit dsdows"
-                };
-                c.text(
-                    label,
-                    [10., 0., c.width - 12., c.height],
-                    15.,
-                    ink,
-                    false,
-                    false,
-                )
-            });
-        }
         let id = item.CtlID as usize;
         let units = match id {
-            21 => 207,
-            MENU | MINIMIZE | HIDE => 23,
+            20 => 150,
+            21 => 248,
+            22 => 58,
+            EXIT | OFF => 22,
+            HIDE => 23,
             25 => 175,
             PLUS | MINUS => 19,
             _ => 252,
@@ -228,40 +205,51 @@ impl View {
         match id {
             21 => wordmark(c),
             20 => self.connection(c),
-            MENU | MINIMIZE | HIDE | MINUS | PLUS => {
-                let field = matches!(id, MINUS | PLUS);
-                if field || down || focus {
-                    c.rounded([0., 0., w, h], 0., if down { LINE } else { FIELD })?
+            22 => {
+                if let Some(link) = self.link {
+                    c.text(
+                        &transport(link).to_uppercase(),
+                        [0., 0., w, h],
+                        15.,
+                        CYAN,
+                        true,
+                        true,
+                    )
+                } else {
+                    Ok(())
                 }
-                let ink = if field { CYAN } else { fg };
+            }
+            23 => {
+                c.rounded([0., 0., w, h], 0., LINE)?;
+                c.rounded([0., 0., 40., h], 0., YELLOW)
+            }
+            EXIT | OFF => action_icon(c, id == EXIT, focus, down),
+            HIDE | MINUS | PLUS => {
                 let x = w / 2.;
-                match id {
-                    MENU => {
-                        for i in [-6., 0., 6.] {
-                            c.rounded([x + i - 1.5, mid - 1.5, 3., 3.], 1.5, ink)?
-                        }
-                    }
-                    HIDE => {
-                        for s in [-1., 1.] {
-                            c.polygon(
-                                &[
-                                    [x - 6., mid - s * 5.],
-                                    [x - 5., mid - s * 6.],
-                                    [x + 6., mid + s * 5.],
-                                    [x + 5., mid + s * 6.],
-                                ],
-                                ink,
-                            )?
-                        }
-                    }
-                    _ => {
-                        c.rounded([x - 6., mid - 1., 12., 2.], 0., ink)?;
-                        if id == PLUS {
-                            c.rounded([x - 1., mid - 6., 2., 12.], 0., ink)?
-                        }
-                    }
+                if id != HIDE || down || focus {
+                    c.rounded([0., 0., w, h], 0., if down { LINE } else { FIELD })?;
                 }
-                Ok(())
+                if id == HIDE {
+                    c.polygon(
+                        &[
+                            [x - 7., mid - 3.],
+                            [x - 4., mid - 3.],
+                            [x, mid + 1.],
+                            [x + 4., mid - 3.],
+                            [x + 7., mid - 3.],
+                            [x, mid + 4.],
+                            [x - 7., mid - 3.],
+                        ],
+                        fg,
+                    )?;
+                    c.rounded([x - 8., mid + 6., 16., 2.], 0., fg)
+                } else {
+                    c.rounded([x - 6., mid - 1., 12., 2.], 0., CYAN)?;
+                    if id == PLUS {
+                        c.rounded([x - 1., mid - 6., 2., 12.], 0., CYAN)?
+                    }
+                    Ok(())
+                }
             }
             LOGIN | TOGGLE => {
                 let bridge = id == TOGGLE;
@@ -348,7 +336,7 @@ impl View {
         };
         c.rounded([3., h / 2. - 4.5, 9., 9.], 4.5, ink)?;
         c.text(label, [20., 0., 204., h], 23., ink, true, false)?;
-        if let Some(link) = self.link {
+        if connected {
             c.rounded([155., h / 2. - 2., 4., 4.], 2., MUTED)?;
             let text = match self.battery {
                 Some(Battery::Full) => "100%".into(),
@@ -357,25 +345,74 @@ impl View {
                 _ => "--%".into(),
             };
             c.text(&text, [170., 0., 128., h], 22., WHITE, true, false)?;
-            c.text(
-                &transport(link).to_uppercase(),
-                [w - 98., 0., 98., h],
-                15.,
-                CYAN,
-                true,
-                true,
-            )?;
         } else if self.enabled && self.status != "Waiting for DualSense" {
             c.text(
                 &self.status,
-                [200., 0., w - 202., h],
+                [186., 0., w - 186., h],
                 13.,
                 YELLOW,
                 false,
                 false,
             )?;
         }
-        c.rounded([0., h - 2., w, 1.], 0., LINE)?;
-        c.rounded([0., h - 3., 40., 2.], 0., YELLOW)
+        Ok(())
+    }
+}
+
+fn action_icon(c: &Canvas, exit: bool, focus: bool, down: bool) -> Result<()> {
+    let (edge, shade) = if exit {
+        (0xffff_5368, 0xff3b_1523)
+    } else {
+        (0xff49_acff, 0xff0d_2950)
+    };
+    let ink = if down {
+        BASE
+    } else if focus {
+        WHITE
+    } else {
+        edge
+    };
+    let fill = if down { edge } else { shade };
+    let (x, y) = (c.width / 2., c.height / 2.);
+    let frame = |d: f32, color| {
+        let (l, t, r, b) = (x - 18. + d, y - 17. + d, x + 18. - d, y + 17. - d);
+        c.polygon(
+            &[
+                [l + 6., t],
+                [r, t],
+                [r, b - 6.],
+                [r - 6., b],
+                [l, b],
+                [l, t + 6.],
+            ],
+            color,
+        )
+    };
+    frame(0., if focus { WHITE } else { edge })?;
+    frame(if focus { 2.5 } else { 1.3 }, fill)?;
+    if exit {
+        c.rounded([x - 9., y - 8., 18., 18.], 9., ink)?;
+        c.rounded([x - 6.6, y - 5.6, 13.2, 13.2], 6.6, fill)?;
+        c.rounded([x - 4., y - 10., 8., 7.], 0., fill)?;
+        c.rounded([x - 1.25, y - 10., 2.5, 11.], 1., ink)
+    } else {
+        // The stem and two diagonals share a single crossing.
+        c.polygon(
+            &[
+                [x - 1., y - 11.],
+                [x + 7., y - 5.],
+                [x - 6., y + 6.5],
+                [x - 7.5, y + 5.],
+                [x + 3.7, y - 5.],
+                [x + 1., y - 7.],
+                [x + 1., y + 7.],
+                [x + 3.7, y + 5.],
+                [x - 7.5, y - 5.],
+                [x - 6., y - 6.5],
+                [x + 7., y + 5.],
+                [x - 1., y + 11.],
+            ],
+            ink,
+        )
     }
 }

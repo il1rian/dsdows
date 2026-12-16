@@ -14,14 +14,13 @@ use windows_sys::{
     Win32::{
         Foundation::*,
         System::LibraryLoader::GetModuleHandleW,
-        UI::Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT, ODT_MENU},
+        UI::Controls::DRAWITEMSTRUCT,
         UI::Input::KeyboardAndMouse::{EnableWindow, ReleaseCapture},
         UI::{Shell::*, WindowsAndMessaging::*},
     },
     core::w,
 };
 
-pub const MORE: usize = 12;
 const OPEN: usize = 9;
 
 const ICON: u32 = WM_APP + 1;
@@ -34,7 +33,6 @@ pub const EXIT: usize = 4;
 pub const TOGGLE: usize = 5;
 pub const OFF: usize = 6;
 pub const LOGIN: usize = 8;
-pub const MINIMIZE: usize = 10;
 pub const HIDE: usize = 11;
 pub const MINUS: usize = 26;
 pub const EDIT: usize = 27;
@@ -66,31 +64,10 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: usize, l: isize) ->
             }
             WM_ENDSESSION if w != 0 => EXIT,
             WM_COMMAND if w & 0xffff == 2 => HIDE,
-            WM_COMMAND if w & 0xffff == MINIMIZE => {
-                ShowWindow(hwnd, SW_MINIMIZE);
-                return 1;
-            }
+            WM_SYSCOMMAND if w & 0xfff0 == SC_MINIMIZE as usize => HIDE,
             WM_COMMAND if w & 0xffff == EDIT && w >> 16 == EN_KILLFOCUS as usize => EDIT,
             WM_CTLCOLORDLG => return design::background(w as _, false),
             WM_CTLCOLOREDIT => return design::background(w as _, true),
-            WM_COMMAND if w == MENU => MORE,
-            WM_MEASUREITEM if l != 0 => {
-                let item = &mut *(l as *mut MEASUREITEMSTRUCT);
-                if item.CtlType != ODT_MENU {
-                    return 0;
-                }
-                let mut bounds = RECT {
-                    right: 115,
-                    bottom: 16,
-                    ..Default::default()
-                };
-                if MapDialogRect(hwnd, &mut bounds) == 0 {
-                    return 0;
-                }
-                item.itemWidth = bounds.right as u32;
-                item.itemHeight = bounds.bottom as u32;
-                return 1;
-            }
             WM_DRAWITEM if l != 0 => {
                 // SAFETY: WM_DRAWITEM supplies a borrowed DRAWITEMSTRUCT for this call.
                 if let Err(e) = design::draw(&*(l as *const DRAWITEMSTRUCT)) {
@@ -99,7 +76,13 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: usize, l: isize) ->
                 return 1;
             }
             WM_COMMAND if w >> 16 == 0 && w != 1 => w & 0xffff,
-            ICON if l as u32 == WM_LBUTTONUP => OPEN,
+            ICON if l as u32 == WM_LBUTTONUP => {
+                if IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 {
+                    HIDE
+                } else {
+                    OPEN
+                }
+            }
             ICON if l as u32 == WM_RBUTTONUP => MENU,
             _ => return 0,
         };
@@ -293,6 +276,15 @@ impl Tray {
                 check(SetDlgItemInt(h, EDIT as i32, timeout, 0))?;
                 self.minutes = Some(timeout);
             }
+            let bt = link == Some(pad::Link::Bluetooth);
+            let button = GetDlgItem(h, OFF as i32);
+            EnableWindow(button, i32::from(bt));
+            ShowWindow(button, if bt { SW_SHOWNA } else { SW_HIDE });
+            check(SetDlgItemTextW(
+                h,
+                22,
+                wide(link.map_or("", design::transport)).as_ptr(),
+            ))?;
             EnableWindow(GetDlgItem(h, LOGIN as i32), i32::from(login.is_some()));
         }
         self.theme.refresh(
@@ -313,7 +305,6 @@ impl Tray {
         enabled: bool,
         wireless: bool,
         timeout: u32,
-        compact: bool,
     ) -> Result<()> {
         // SAFETY: all strings are terminated and copied by AppendMenuW. A
         // modeless popup stays owned until the next invocation or shutdown.
@@ -336,60 +327,46 @@ impl Tray {
             };
             let hwnd = self.window.0;
             let mut p = POINT::default();
-            if compact {
-                let mut bounds = RECT::default();
-                check(GetWindowRect(GetDlgItem(hwnd, MENU as i32), &mut bounds))?;
-                p.x = bounds.right;
-                p.y = bounds.bottom;
-                check(AppendMenuW(
-                    h,
-                    MF_OWNERDRAW | if wireless { 0 } else { MF_GRAYED },
-                    OFF,
-                    null(),
-                ))?;
-                check(AppendMenuW(h, MF_OWNERDRAW, EXIT, null()))?;
-            } else {
-                item(0, status, MF_GRAYED)?;
-                item(OPEN, "Open dsdows", 0)?;
-                item(
-                    TOGGLE,
-                    if enabled {
-                        "Stop bridge"
-                    } else {
-                        "Start bridge"
-                    },
-                    0,
-                )?;
-                item(
-                    OFF,
-                    "Power off controller (Bluetooth)",
-                    if wireless { 0 } else { MF_GRAYED },
-                )?;
-                item(0, "", MF_SEPARATOR)?;
-                let delay = if timeout == 0 {
-                    "Auto-off disabled".into()
+            item(0, status, MF_GRAYED)?;
+            item(OPEN, "Open dsdows", 0)?;
+            item(
+                TOGGLE,
+                if enabled {
+                    "Stop bridge"
                 } else {
-                    format!("Auto-off after {timeout} min")
-                };
-                item(0, &delay, MF_GRAYED)?;
-                let flags = match crate::login::enabled() {
-                    Ok(true) => MF_CHECKED,
-                    Ok(false) => 0,
-                    Err(e) => {
-                        warn(e);
-                        MF_GRAYED
-                    }
-                };
-                item(LOGIN, "Run at login", flags)?;
-                item(EXIT, "Exit", 0)?;
-                check(GetCursorPos(&mut p))?;
-            }
+                    "Start bridge"
+                },
+                0,
+            )?;
+            item(
+                OFF,
+                "Disconnect Bluetooth controller",
+                if wireless { 0 } else { MF_GRAYED },
+            )?;
+            item(0, "", MF_SEPARATOR)?;
+            let delay = if timeout == 0 {
+                "Auto-off disabled".into()
+            } else {
+                format!("Auto-off after {timeout} min")
+            };
+            item(0, &delay, MF_GRAYED)?;
+            let flags = match crate::login::enabled() {
+                Ok(true) => MF_CHECKED,
+                Ok(false) => 0,
+                Err(e) => {
+                    warn(e);
+                    MF_GRAYED
+                }
+            };
+            item(LOGIN, "Run at login", flags)?;
+            item(EXIT, "Exit", 0)?;
+            check(GetCursorPos(&mut p))?;
             if SetForegroundWindow(hwnd) == 0 {
                 warn("cannot foreground tray menu")
             }
             check(TrackPopupMenu(
                 h,
-                TPM_RIGHTBUTTON | if compact { TPM_RIGHTALIGN } else { 0 },
+                TPM_RIGHTBUTTON,
                 p.x,
                 p.y,
                 0,
