@@ -1,3 +1,4 @@
+mod flyout;
 use crate::{
     design::{self, Theme, View},
     hid,
@@ -15,13 +16,16 @@ use windows_sys::{
         Foundation::*,
         System::LibraryLoader::GetModuleHandleW,
         UI::Controls::DRAWITEMSTRUCT,
-        UI::Input::KeyboardAndMouse::{EnableWindow, ReleaseCapture},
+        UI::Input::KeyboardAndMouse::EnableWindow,
         UI::{Shell::*, WindowsAndMessaging::*},
     },
     core::w,
 };
 
 const OPEN: usize = 9;
+const DISMISS: usize = 12;
+const PRESS: usize = 13;
+const RELEASE: usize = 14;
 
 const ICON: u32 = WM_APP + 1;
 const ACTION: u32 = WM_APP + 2;
@@ -52,16 +56,10 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: usize, l: isize) ->
             WM_POWERBROADCAST if matches!(w, 7 | 18) => RESUME,
             WM_INITDIALOG => return 1,
             WM_CLOSE => HIDE,
-            WM_LBUTTONDOWN => {
-                ReleaseCapture();
-                SendMessageW(
-                    hwnd,
-                    WM_NCLBUTTONDOWN,
-                    HTCAPTION as usize,
-                    GetMessagePos() as isize,
-                );
-                return 1;
+            WM_ACTIVATE if w & 0xffff == WA_INACTIVE as usize && IsWindowVisible(hwnd) != 0 => {
+                DISMISS
             }
+            WM_DISPLAYCHANGE | WM_SETTINGCHANGE if IsWindowVisible(hwnd) != 0 => HIDE,
             WM_ENDSESSION if w != 0 => EXIT,
             WM_COMMAND if w & 0xffff == 2 => HIDE,
             WM_SYSCOMMAND if w & 0xfff0 == SC_MINIMIZE as usize => HIDE,
@@ -76,13 +74,8 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: usize, l: isize) ->
                 return 1;
             }
             WM_COMMAND if w >> 16 == 0 && w != 1 => w & 0xffff,
-            ICON if l as u32 == WM_LBUTTONUP => {
-                if IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 {
-                    HIDE
-                } else {
-                    OPEN
-                }
-            }
+            ICON if l as u32 == WM_LBUTTONDOWN => PRESS,
+            ICON if l as u32 == WM_LBUTTONUP => RELEASE,
             ICON if l as u32 == WM_RBUTTONUP => MENU,
             _ => return 0,
         };
@@ -90,6 +83,25 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: usize, l: isize) ->
             warn(Error::last_os_error())
         }
         1
+    }
+}
+
+// Explorer can take focus before delivering the very click that closed the
+// flyout. Remember that press so its button-up won't open the window again.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+enum IconClick {
+    #[default]
+    Idle,
+    Dismissed(u32),
+    Closing,
+}
+impl IconClick {
+    fn press(self, visible: bool, time: u32) -> Self {
+        if visible || matches!(self, Self::Dismissed(t) if time.wrapping_sub(t)<200) {
+            Self::Closing
+        } else {
+            Self::Idle
+        }
     }
 }
 
@@ -126,6 +138,7 @@ pub struct Tray {
     icon: NOTIFYICONDATAW,
     restart: u32,
     menu: Option<Menu>,
+    click: IconClick,
 }
 
 impl Tray {
@@ -156,7 +169,7 @@ impl Tray {
             let mut icon = NOTIFYICONDATAW {
                 cbSize: size_of::<NOTIFYICONDATAW>() as u32,
                 hWnd: hwnd,
-                uID: 1,
+                uID: flyout::ICON_ID,
                 uFlags: NIF_ICON | NIF_TIP | NIF_MESSAGE,
                 uCallbackMessage: ICON,
                 hIcon: image.0,
@@ -186,10 +199,11 @@ impl Tray {
                 icon,
                 restart,
                 menu: None,
+                click: Default::default(),
             };
             check(Shell_NotifyIconW(NIM_ADD, &tray.icon))?;
-            if !hidden {
-                ShowWindow(hwnd, SW_SHOW);
+            if !hidden && let Err(e) = flyout::open(hwnd, false) {
+                warn(e)
             }
             Ok(tray)
         }
@@ -378,17 +392,36 @@ impl Tray {
         }
     }
 
-    pub fn action(&self) -> Result<Option<usize>> {
+    pub fn action(&mut self) -> Result<Option<usize>> {
         // SAFETY: MSG is written before use. Dispatch runs on the window thread.
         unsafe {
             let mut m = MSG::default();
             while PeekMessageW(&mut m, null_mut(), 0, 0, PM_REMOVE) != 0 {
                 match m.message {
                     WM_QUIT => return Ok(Some(EXIT)),
-                    ACTION if m.wParam == OPEN => {
-                        ShowWindow(self.window.0, SW_RESTORE);
-                        if SetForegroundWindow(self.window.0) == 0 {
-                            warn("cannot foreground dsdows")
+                    ACTION if m.wParam == DISMISS => {
+                        let hwnd = self.window.0;
+                        if IsWindowVisible(hwnd) != 0 {
+                            if flyout::over_icon(hwnd) {
+                                self.click = IconClick::Dismissed(m.time);
+                            }
+                            return Ok(Some(HIDE));
+                        }
+                    }
+                    ACTION if m.wParam == PRESS => {
+                        let visible = IsWindowVisible(self.window.0) != 0;
+                        self.click = self.click.press(visible, m.time);
+                    }
+                    ACTION if matches!(m.wParam, OPEN | RELEASE) => {
+                        let click = std::mem::take(&mut self.click);
+                        if m.wParam == RELEASE
+                            && (matches!(click, IconClick::Closing | IconClick::Dismissed(_))
+                                || IsWindowVisible(self.window.0) != 0)
+                        {
+                            return Ok(Some(HIDE));
+                        }
+                        if let Err(e) = flyout::open(self.window.0, true) {
+                            warn(e)
                         }
                     }
                     ACTION => return Ok(Some(m.wParam)),
@@ -451,6 +484,92 @@ pub fn parse_minutes(s: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn click_after_focus_loss() {
+        assert_eq!(
+            IconClick::Dismissed(20).press(false, 24),
+            IconClick::Closing
+        );
+        assert_eq!(IconClick::Dismissed(20).press(false, 300), IconClick::Idle);
+        assert_eq!(IconClick::Idle.press(true, 20), IconClick::Closing);
+    }
+    #[test]
+    #[ignore = "creates a temporary icon and opens a flyout on an interactive desktop"]
+    fn shell_flyout() -> Result<()> {
+        let mut tray = Tray::new(true)?;
+        let hwnd = tray.window.0;
+        let pump = |tray: &mut Tray| -> Result<()> {
+            while let Some(action) = tray.action()? {
+                if action == HIDE {
+                    tray.hide()
+                }
+            }
+            Ok(())
+        };
+        // SAFETY: send callback messages only to the window owned by this test.
+        unsafe {
+            let click = |tray: &mut Tray| -> Result<()> {
+                for msg in [WM_LBUTTONDOWN, WM_LBUTTONUP] {
+                    check(PostMessageW(
+                        hwnd,
+                        ICON,
+                        flyout::ICON_ID as usize,
+                        msg as isize,
+                    ))?;
+                }
+                pump(tray)
+            };
+            assert_eq!(IsWindowVisible(hwnd), 0);
+            click(&mut tray)?;
+            assert_ne!(IsWindowVisible(hwnd), 0);
+            let mut window = RECT::default();
+            check(GetWindowRect(hwnd, &mut window))?;
+            let anchor =
+                flyout::bounds(hwnd).ok_or_else(|| Error::other("missing tray rectangle"))?;
+            println!(
+                "icon ({}, {})...({}, {}), flyout ({}, {})...({}, {})",
+                anchor.left,
+                anchor.top,
+                anchor.right,
+                anchor.bottom,
+                window.left,
+                window.top,
+                window.right,
+                window.bottom
+            );
+            assert!(window.bottom <= anchor.top || window.top >= anchor.bottom);
+            click(&mut tray)?;
+            assert_eq!(IsWindowVisible(hwnd), 0);
+            click(&mut tray)?;
+            assert_ne!(IsWindowVisible(hwnd), 0);
+            let other = CreateWindowExW(
+                WS_EX_TOOLWINDOW,
+                w!("STATIC"),
+                w!("Focus test"),
+                WS_POPUP,
+                0,
+                0,
+                2,
+                2,
+                null_mut(),
+                null_mut(),
+                GetModuleHandleW(null()),
+                null(),
+            );
+            if other.is_null() {
+                return Err(Error::last_os_error());
+            }
+            let other = Window(other);
+            ShowWindow(other.0, SW_SHOW);
+            assert_eq!(
+                windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow(),
+                other.0
+            );
+            pump(&mut tray)?;
+            assert_eq!(IsWindowVisible(hwnd), 0);
+        }
+        Ok(())
+    }
     #[test]
     fn custom_minutes() {
         for n in [0, 1, 7, 42, 9999] {

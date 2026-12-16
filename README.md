@@ -4,7 +4,9 @@ Native Windows x64 utility for one DualSense.
 
 1. Install [ViGEmBus 1.22.0](https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0) as administrator. The driver is retired. No ViGEmClient DLL is needed.
 2. Launch `dsdows.exe` as your normal user. Connect by USB or pair in Windows Bluetooth settings. The window shows the link, virtual controller status, battery estimate and charging state.
-3. The blue Bluetooth button disconnects a wireless controller without unpairing it. The red power button exits dsdows. Use the top-right down arrow or Escape to hide the window and keep playing. Left-click the tray battery to show or hide the window, or right-click for shortcuts. Drag the top strip to move the window. Turning off **Xbox 360 bridge** removes the virtual pad until you turn it back on.
+3. Left-click the battery in the Windows notification area to toggle the settings flyout. It opens above the icon without a taskbar or Alt+Tab entry. Click outside, press Escape or use the down arrow to dismiss it while the bridge keeps running. Right-click the tray battery for shortcuts.
+
+The blue Bluetooth button disconnects a wireless controller without unpairing it. The red power button exits dsdows. Turning off **Xbox 360 bridge** removes the virtual pad until you turn it back on.
 
 The landscape tray battery shows one bar for 1–33%, two for 34–66% and three for 67–100%. A gray empty outline means no reading. Bars are white, amber at 15% or below and green while charging. Hover for the numerical estimate. The dark window is slightly transparent. Use `--tray` to start hidden. New Run at login entries use this option.
 
@@ -25,6 +27,8 @@ rustup target add "$target"
 cargo fmt --all --check
 cargo test -p pad
 cargo test -p dsdows --target "$target"
+# Optional interactive Windows test with a temporary notification icon
+cargo test -p dsdows --target "$target" shell_flyout -- --ignored --nocapture
 cargo clippy -p pad -- -D warnings -D clippy::pedantic
 cargo clippy --workspace --all-targets --target "$target" -- -D warnings
 cargo build --locked --release -p dsdows --target "$target" --bins --examples
